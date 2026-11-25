@@ -116,7 +116,7 @@ Una vez aprobado el plan de implementación:
 
 1. crear el worktree y la rama;
 2. registrar el commit de origen y comprobar que la ruta y rama sean las esperadas;
-3. instalar dependencias con `npm ci`, usando una caché temporal propia si fuera necesario;
+3. instalar dependencias con `npm ci` mediante el mismo entorno de proceso saneado, usando una caché temporal propia si fuera necesario;
 4. crear la configuración local segura y no versionada;
 5. ejecutar el preflight bloqueante con un entorno de proceso saneado;
 6. ejecutar la suite de tests como línea base mediante el wrapper saneado;
