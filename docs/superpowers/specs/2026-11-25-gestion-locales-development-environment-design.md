@@ -10,7 +10,7 @@
 
 Crear un espacio de trabajo aislado para implementar Gestión de Locales sin alterar la rama de trabajo actual, sus cambios sin confirmar, Google Sheets de producción ni el proyecto Supabase de producción.
 
-El entorno debe permitir desarrollar y demostrar inicialmente la navegación y los módulos con datos ficticios. La persistencia real se conectará después a un proyecto Supabase de staging separado.
+El entorno debe permitir comenzar el desarrollo sin conexiones productivas. La navegación, los módulos y sus datos ficticios se implementarán en el plan de producto posterior. La persistencia real se conectará después a un proyecto Supabase de staging separado.
 
 ## Estado comprobado
 
@@ -38,7 +38,7 @@ La rama será:
 codex/gestion-locales
 ```
 
-El worktree partirá del último commit limpio que incluya la documentación aprobada. Los cambios sin confirmar del árbol principal no se copiarán ni modificarán.
+El worktree partirá del commit exacto que incluya la documentación aprobada. Antes de crearlo se verificará que la rama y la ruta destino no existan. Los cambios sin confirmar del árbol principal no se copiarán ni modificarán; la preparación no ejecutará `stash`, `checkout`, `add` ni `commit` sobre ellos.
 
 ### 2. Aislamiento de configuración
 
@@ -47,7 +47,6 @@ El `.env.local` del árbol principal no se copiará al worktree.
 El worktree tendrá una configuración exclusivamente local y no versionada que contenga solo valores seguros, entre ellos:
 
 - un `SESSION_SECRET` generado para desarrollo;
-- `GESTION_LOCALES_DATA_SOURCE=mock`;
 - una marca explícita de entorno no productivo;
 - las variables mínimas necesarias para iniciar la aplicación sin conectarse a servicios productivos.
 
@@ -60,11 +59,13 @@ No se copiarán inicialmente:
 - identificadores de Google Sheets de producción;
 - secretos de correo, informes o integraciones externas.
 
-La aplicación debe fallar de forma visible y segura si una funcionalidad no disponible intenta usar una integración ausente. No debe recurrir silenciosamente a producción.
+No basta con omitir el `.env.local` del árbol principal: los comandos podrían heredar variables del shell. Tests, linter y servidor se ejecutarán mediante un wrapper de desarrollo que construya un entorno de proceso desde una lista positiva mínima. No heredará variables `SUPABASE_*`, `USER_PROFILES_*`, `GOOGLE_*`, `SHEET_*`, `RESEND_*`, `ANTHROPIC_*`, `PREDICTHQ_*`, `CRON_*` ni otros secretos de integración.
 
-### 3. Datos del MVP
+El wrapper solo permitirá variables operativas no sensibles —por ejemplo `PATH`, `TMPDIR`, puerto, `NODE_ENV=development`— y los valores locales creados para este worktree. La aplicación debe fallar de forma visible y segura si una funcionalidad no disponible intenta usar una integración ausente. No debe recurrir silenciosamente a producción.
 
-La primera etapa utilizará un proveedor de datos ficticios, determinista y claramente identificado como demostración.
+### 3. Datos ficticios del producto posterior
+
+El plan funcional posterior utilizará un proveedor de datos ficticios, determinista y claramente identificado como demostración. Diseñar o implementar ese proveedor no forma parte de la preparación del worktree.
 
 Los datos deben cubrir al menos:
 
@@ -76,7 +77,7 @@ Los datos deben cubrir al menos:
 - gasto original, gasto ajustado e Índice 50;
 - conservación del gasto consolidado.
 
-Los datos ficticios no se mezclarán con los datos de ejemplo utilizados por el dashboard financiero actual salvo mediante una interfaz explícita de normalización.
+Cuando se implemente, los datos ficticios no se mezclarán con los datos de ejemplo utilizados por el dashboard financiero actual salvo mediante una interfaz explícita de normalización.
 
 ### 4. Supabase de staging
 
@@ -84,7 +85,7 @@ La persistencia se incorporará en una segunda etapa mediante un proyecto Supaba
 
 Condiciones:
 
-- URL y claves diferentes de producción;
+- identidad de proyecto y claves proporcionadas específicamente para staging;
 - tablas y migraciones exclusivas de Gestión de Locales;
 - RLS habilitado desde la primera migración;
 - usuarios de aplicación no duplicados;
@@ -93,32 +94,37 @@ Condiciones:
 - datos ficticios o anonimizados;
 - ninguna sincronización automática con producción.
 
-La creación del proyecto remoto requiere una acción explícita posterior, porque Docker y Supabase CLI no están disponibles localmente y la creación cloud implica recursos externos.
+La creación del proyecto remoto requiere una acción explícita posterior, porque Docker y Supabase CLI no están disponibles localmente y la creación cloud implica recursos externos. Su identidad pública de proyecto se registrará entonces en una lista positiva versionada para staging, obtenida directamente del nuevo proyecto y no desde la configuración productiva.
 
 ### 5. Barreras contra producción
 
-Antes de implementar persistencia se agregarán verificaciones que impidan iniciar el módulo de escritura cuando:
+La preparación incorporará un preflight bloqueante, ejecutado antes de tests, linter o servidor, que verifique que el entorno efectivo no contiene variables de integraciones productivas y que no existe un archivo de configuración copiado desde el árbol principal.
+
+Antes de implementar persistencia se agregarán además verificaciones que impidan iniciar el módulo de escritura cuando:
 
 - el entorno esté marcado como producción;
 - falten variables de staging;
-- la URL configurada coincida con la URL productiva conocida;
+- la identidad del proyecto configurado no coincida con la identidad de staging incluida en la lista positiva versionada;
 - el proveedor de datos no esté seleccionado explícitamente;
 - una solicitud intente utilizar `service_role` en el flujo normal de usuario.
 
-Las barreras deben estar cubiertas por pruebas automáticas. No dependerán únicamente de convenciones o advertencias en la documentación.
+La validación positiva de staging no leerá ni copiará el `.env.local` productivo para realizar comparaciones. Las barreras deben estar cubiertas por pruebas automáticas. No dependerán únicamente de convenciones o advertencias en la documentación.
 
 ## Puesta en marcha del worktree
 
 Una vez aprobado el plan de implementación:
 
 1. crear el worktree y la rama;
-2. instalar dependencias con `npm install`;
-3. crear la configuración local segura y no versionada;
-4. ejecutar la suite de tests como línea base;
-5. ejecutar el linter;
-6. iniciar el servidor local en un puerto distinto si el árbol principal ya está activo;
-7. comprobar que no existen conexiones a Supabase, Sheets ni servicios productivos;
-8. informar la ruta del worktree y la URL local.
+2. registrar el commit de origen y comprobar que la ruta y rama sean las esperadas;
+3. instalar dependencias con `npm ci`, usando una caché temporal propia si fuera necesario;
+4. crear la configuración local segura y no versionada;
+5. ejecutar el preflight bloqueante con un entorno de proceso saneado;
+6. ejecutar la suite de tests como línea base mediante el wrapper saneado;
+7. ejecutar el linter mediante el mismo wrapper;
+8. iniciar el servidor mediante el wrapper, en un puerto distinto si el árbol principal ya está activo;
+9. solicitar únicamente una ruta segura que no active integraciones, como `/login`;
+10. verificar de forma reproducible que el entorno efectivo no contiene URLs, claves o identificadores de integraciones y que el flujo ejercitado no intentó tráfico hacia ellas;
+11. informar la ruta del worktree, commit de origen, resultados de línea base y URL local.
 
 Si los tests o el linter fallan antes de implementar, se documentarán como fallos de línea base y no se continuará sin acordar si deben investigarse primero.
 
@@ -128,8 +134,8 @@ Si los tests o el linter fallan antes de implementar, se documentarán como fall
 - El nuevo trabajo ocurre únicamente en `codex/gestion-locales`.
 - `.worktrees/gestion-locales` no aparece como contenido rastreable del repositorio principal.
 - No se copia ningún secreto productivo.
-- La aplicación puede iniciar con una sesión local y datos ficticios.
-- Ninguna acción del MVP realiza lecturas o escrituras sobre Supabase o Google Sheets de producción.
+- El preflight rechaza variables o archivos de integración no permitidos antes de ejecutar código de la aplicación.
+- El servidor puede iniciar con configuración local saneada y servir `/login` sin intentar integraciones externas.
 - Los tests y el linter tienen una línea base registrada.
 - La posterior conexión a Supabase utiliza un proyecto de staging separado.
 
@@ -140,4 +146,5 @@ Si los tests o el linter fallan antes de implementar, se documentarán como fall
 - Migrar datos históricos.
 - Modificar Google Sheets.
 - Desplegar la aplicación.
+- Implementar el proveedor de datos ficticios y sus escenarios funcionales.
 - Implementar todavía los módulos funcionales completos.
