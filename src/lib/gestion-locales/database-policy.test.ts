@@ -1,8 +1,14 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { exportJWK, generateKeyPair, jwtVerify } from 'jose';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import type { SessionUser } from '@/lib/auth';
+import { signSession } from '@/lib/session';
+import { createRecordsTokenIssuer } from './access-token';
 import { getRecordsActor, recordsClaims } from './authorization';
+
+vi.mock('server-only', () => ({}));
 
 const admin = recordsClaims(getRecordsActor({ username: 'admin-prueba', role: 'admin' })!);
 const laReina = recordsClaims(getRecordsActor({ username: 'reina-prueba', role: 'local', sucursal: 'La Reina' })!);
@@ -52,6 +58,33 @@ test('dos locales leen filas distintas y un tercero no recibe filas', async () =
   expect((await asRole(laReina, (tx) => tx.query(select))).rows).toEqual([{ branch: 'la-reina', amount: 1000 }]);
   expect((await asRole(bilbao, (tx) => tx.query(select))).rows).toEqual([{ branch: 'bilbao', amount: 2000 }]);
   expect((await asRole(pv, (tx) => tx.query(select))).rows).toEqual([]);
+});
+
+test('la sesión se convierte en claims verificables que limitan las filas en PostgreSQL', async () => {
+  const projectRef = 'abcdefghijklmnopqrst';
+  const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true });
+  const issue = await createRecordsTokenIssuer({
+    projectRef,
+    signingKey: { ...await exportJWK(privateKey), kid: 'a0198a90-2a00-4c53-a636-96ba1c9c34e0' },
+  });
+  const usersAndBranches: [SessionUser, string[]][] = [
+    [{ username: 'admin-prueba', role: 'admin' }, ['bilbao', 'la-reina']],
+    [{ username: 'bilbao-prueba', role: 'local', sucursal: 'Bilbao' }, ['bilbao']],
+    [{ username: 'reina-prueba', role: 'local', sucursal: 'La Reina' }, ['la-reina']],
+  ];
+  vi.stubEnv('SESSION_SECRET', 'secreto-exclusivo-para-pruebas-gestiones');
+  try {
+    for (const [user, branches] of usersAndBranches) {
+      const jwt = await issue(await signSession(user));
+      const { payload } = await jwtVerify(jwt!, publicKey, {
+        issuer: `https://${projectRef}.supabase.co/auth/v1`, audience: 'authenticated', algorithms: ['ES256'],
+      });
+      const result = await asRole(payload, (tx) => tx.query<{ branch: string }>(select));
+      expect(result.rows.map((row) => row.branch)).toEqual(branches);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test('falla cerrado sin claims del módulo y deniega el rol anónimo', async () => {

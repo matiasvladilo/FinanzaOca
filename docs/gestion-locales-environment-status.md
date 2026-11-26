@@ -41,6 +41,7 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Probar el login, el acceso a las nuevas rutas y la navegación con administrador y usuario de local en el entorno aislado. [Plan de navegación](superpowers/plans/2026-11-25-gestion-locales-area-navigation.md)
 - [x] Preparar PostgreSQL en memoria para replicar y probar permisos por sucursal. [Plan de datos y permisos](superpowers/plans/2026-11-25-gestion-locales-data-permissions.md)
 - [x] Validar los campos y el importe original de las facturas en el servidor.
+- [x] Emitir y verificar localmente el token de acceso del módulo a partir de la sesión firmada.
 - [ ] Identificar el proyecto Supabase separado y verificar el token técnico en su Data API.
 - [ ] Implementar Facturas y comprobar permisos por sucursal en el servidor y en la base de datos.
 - [ ] Implementar Traspasos Financieros, Cierre de Caja, Merma e Historial.

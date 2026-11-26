@@ -45,7 +45,7 @@ export function resolveRecordsBranch(actor: RecordsActor, requested: unknown): B
   return { ok: true, branch };
 }
 
-/** Claims propios del módulo. La futura pasarela debe firmarlos y fijar su expiración. */
+/** Claims propios del módulo. El emisor de tokens añade firma, emisor y expiración. */
 export function recordsClaims(actor: RecordsActor) {
   return {
     role: 'authenticated',
