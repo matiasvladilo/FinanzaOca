@@ -282,6 +282,7 @@ Reglas:
 
 - La factura se ingresa por su monto original completo.
 - Los traspasos no se descuentan manualmente del monto de la factura.
+- La fecha de emisión es obligatoria y determina el mes financiero, en línea con la lectura histórica de Ventas. Se conserva por separado la fecha informada en el registro.
 - Se validan duplicidades.
 - Debe existir trazabilidad y vínculo con los traspasos financieros.
 - El usuario local solo opera sobre facturas de su sucursal, validado en servidor y base de datos.
