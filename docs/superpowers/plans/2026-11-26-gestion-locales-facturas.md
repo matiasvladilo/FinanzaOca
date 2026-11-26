@@ -8,7 +8,13 @@ La primera entrega de Facturas permite crear y consultar registros en localhost 
 - [x] Levantar el servidor con salida restringida al puente local de Facturas. El puente solo conecta con la tabla de la rama de pruebas. Las integraciones existentes quedan fuera de esa salida.
 - [x] Verificar guardado, listado, deduplicación y trazabilidad con registros ficticios en staging, además del formulario de escritorio y móvil.
 
-El mes se calcula desde la fecha de emisión. Para documentos con folio, la coincidencia se verifica por sucursal, tipo, subtipo, proveedor y folio normalizados. Una clave de envío evita repetición por reintento incluso sin folio. La auditoría de creación registra la misma identidad derivada del token.
+El mes se calcula desde la fecha de emisión. Una clave de envío evita repetición por reintento incluso sin folio. La auditoría de creación registra la misma identidad derivada del token.
+
+## Reglas de subtipo y pago
+
+- [x] Fijar el subtipo a Factura en el servidor y la base de datos. Ajustar la deduplicación de folios para todo el módulo, con pruebas sobre datos registrados antes de la migración.
+- [x] Usar un selector de medio de pago, con el número de cheque obligatorio únicamente para Cheque. Verificar Transferencia, Tarjeta y facturas con medio aún sin definir.
+- [x] Aplicar la migración únicamente a staging después de validar los registros existentes. Verificar el guardado desde localhost y la vista a 375 y 1280 px.
 
 ## Vista local
 
@@ -28,3 +34,6 @@ Abrir `http://127.0.0.1:3100/registros/facturas`. Next mantiene bloqueada la sal
 - Tres facturas ficticias tuvieron tres eventos de creación. Coincidieron actor, sucursal e importe con el registro original.
 - El formulario guardó y actualizó el listado en Chrome. La interfaz se comprobó a 1280 y 375 px.
 - Pasaron 129 pruebas Vitest locales, 42 del entorno aislado y su puente, ESLint dirigido y TypeScript de `src/`.
+- La migración `20261126150606` quedó registrada en staging. Las tres facturas previas adoptaron el subtipo Factura y sus tres eventos de creación se conservaron.
+- Desde localhost se guardaron facturas con Cheque (folio de cheque `00017`), Transferencia y Tarjeta. La API rechazó Cheque sin número. Pasaron 138 pruebas Vitest locales, ESLint dirigido y TypeScript de `src/`.
+- En Chrome, a 375 y 1280 px, el campo de número de cheque apareció como obligatorio al elegir Cheque y se retiró al elegir Transferencia o Tarjeta.

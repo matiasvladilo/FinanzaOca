@@ -268,10 +268,10 @@ Campos compatibles con la estructura histórica:
 - local;
 - fecha;
 - tipo: ingreso o gasto;
-- subtipo de documento;
+- subtipo fijo de documento: Factura;
 - proveedor;
-- número de cheque;
-- medio de pago;
+- número de cheque (obligatorio para Cheque);
+- medio de pago: Cheque, Transferencia o Tarjeta. Puede quedar sin definir;
 - total factura;
 - fecha de emisión;
 - estado o información de pago;
@@ -283,7 +283,8 @@ Reglas:
 - La factura se ingresa por su monto original completo.
 - Los traspasos no se descuentan manualmente del monto de la factura.
 - La fecha de emisión es obligatoria y determina el mes financiero, en línea con la lectura histórica de Ventas. Se conserva por separado la fecha informada en el registro.
-- Se validan duplicidades.
+- Se validan duplicidades de folio por sucursal, tipo y proveedor, normalizando espacios y mayúsculas.
+- El subtipo se asigna automáticamente. El número de cheque se guarda como texto para conservar los ceros iniciales. El formulario solo lo muestra y exige al seleccionar Cheque.
 - Debe existir trazabilidad y vínculo con los traspasos financieros.
 - El usuario local solo opera sobre facturas de su sucursal, validado en servidor y base de datos.
 

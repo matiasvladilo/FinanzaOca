@@ -16,7 +16,7 @@ const invoice: InvoiceRecord = {
   totalFactura: 15000,
   mes: 11,
   estado: 'registrada',
-  subtipo: null,
+  subtipo: 'Factura',
   numeroCheque: null,
   medioPago: null,
   informacionPago: null,
@@ -89,6 +89,33 @@ test('señala los campos obligatorios y no envía una factura incompleta', async
   expect(screen.getByLabelText('Sucursal')).toHaveAccessibleDescription('Elige la sucursal de la factura.');
   expect(screen.getByLabelText('Fecha de emisión')).toHaveAttribute('aria-invalid', 'true');
   expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+});
+
+test('pide el número solo al elegir Cheque y lo retira si cambia el medio', async () => {
+  const fetchMock = mockedApi();
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+  await completeRequiredFields(user);
+  const medio = screen.getByRole('combobox', { name: 'Medio de pago' });
+  expect(screen.queryByLabelText('Subtipo')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Número de cheque')).not.toBeInTheDocument();
+
+  await user.selectOptions(medio, 'Cheque');
+  const cheque = screen.getByLabelText('Número de cheque');
+  expect(cheque).toBeRequired();
+  await user.click(screen.getByRole('button', { name: 'Guardar factura' }));
+  expect(cheque).toHaveAccessibleDescription('Ingresa el número de cheque.');
+  expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+
+  await user.type(cheque, '00004');
+  await user.selectOptions(medio, 'Transferencia');
+  expect(screen.queryByLabelText('Número de cheque')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Guardar factura' }));
+  expect(await screen.findByText('Factura guardada en Bilbao.')).toBeInTheDocument();
+  const post = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
+  expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ medioPago: 'Transferencia' });
+  expect(JSON.parse(String(post?.[1]?.body))).not.toHaveProperty('numeroCheque');
+  expect(medio).toHaveValue('');
 });
 
 test('informa el duplicado y reutiliza el identificador hasta que se modifica el formulario', async () => {

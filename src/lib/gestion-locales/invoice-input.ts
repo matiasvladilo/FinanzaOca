@@ -1,22 +1,24 @@
+import { INVOICE_PAYMENT_METHODS, INVOICE_SUBTYPE, type InvoicePaymentMethod } from './invoice-contract';
+
 export type InvoiceDraft = {
   fecha: string;
   tipo: 'INGRESO' | 'GASTO';
   proveedor: string;
   totalFactura: number;
   mes: number;
-  subtipo: string | null;
+  subtipo: typeof INVOICE_SUBTYPE;
   numeroCheque: string | null;
-  medioPago: string | null;
+  medioPago: InvoicePaymentMethod | null;
   fechaEmision: string;
   informacionPago: string | null;
   numeroFactura: string | null;
 };
 
-type OptionalTextField = 'subtipo' | 'numeroCheque' | 'medioPago' | 'informacionPago' | 'numeroFactura';
-type InvoiceErrors = Partial<Record<Exclude<keyof InvoiceDraft, 'mes'> | 'formulario', string>>;
+type OptionalTextField = 'numeroCheque' | 'informacionPago' | 'numeroFactura';
+type InvoiceErrors = Partial<Record<Exclude<keyof InvoiceDraft, 'mes' | 'subtipo'> | 'formulario', string>>;
 type InvoiceResult = { ok: true; invoice: InvoiceDraft } | { ok: false; errors: InvoiceErrors };
 export const INVOICE_TEXT_LIMITS = {
-  proveedor: 240, subtipo: 80, numeroCheque: 100, medioPago: 120, informacionPago: 1000, numeroFactura: 100,
+  proveedor: 240, numeroCheque: 100, informacionPago: 1000, numeroFactura: 100,
 } as const;
 
 function isCalendarDate(value: unknown): value is string {
@@ -62,10 +64,16 @@ export function validateInvoiceInput(input: unknown): InvoiceResult {
     return cleaned || null;
   }
 
+  const rawPayment = fields.medioPago;
+  const payment = typeof rawPayment === 'string' ? rawPayment.trim().toLowerCase() : '';
+  const medioPago = INVOICE_PAYMENT_METHODS.find((method) => method.toLowerCase() === payment) ?? null;
+  if ((rawPayment != null && typeof rawPayment !== 'string') || (payment && !medioPago)) {
+    errors.medioPago = 'Elige un medio de pago válido.';
+  }
+  const numeroCheque = medioPago === 'Cheque' ? optionalText('numeroCheque') : null;
+  if (medioPago === 'Cheque' && !numeroCheque) errors.numeroCheque ??= 'Ingresa el número de cheque.';
+
   const optional = {
-    subtipo: optionalText('subtipo'),
-    numeroCheque: optionalText('numeroCheque'),
-    medioPago: optionalText('medioPago'),
     informacionPago: optionalText('informacionPago'),
     numeroFactura: optionalText('numeroFactura'),
   };
@@ -74,5 +82,8 @@ export function validateInvoiceInput(input: unknown): InvoiceResult {
     return { ok: false, errors };
   }
   const mes = Number(fechaEmision.slice(5, 7));
-  return { ok: true, invoice: { fecha, fechaEmision, tipo, proveedor, totalFactura, mes, ...optional } };
+  return {
+    ok: true,
+    invoice: { fecha, fechaEmision, tipo, proveedor, totalFactura, mes, subtipo: INVOICE_SUBTYPE, medioPago, numeroCheque, ...optional },
+  };
 }

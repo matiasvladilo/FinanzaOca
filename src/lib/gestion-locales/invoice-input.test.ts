@@ -12,7 +12,9 @@ const invoice = {
 };
 
 test('conserva el monto original y los ceros iniciales de los folios', () => {
-  const result = validateInvoiceInput({ ...invoice, montoTraspaso: 400_000, mes: 3, creadoPor: 'otro' });
+  const result = validateInvoiceInput({
+    ...invoice, medioPago: ' cheque ', subtipo: 'otro documento', montoTraspaso: 400_000, mes: 3, creadoPor: 'otro',
+  });
   expect(result).toEqual({
     ok: true,
     invoice: {
@@ -20,10 +22,28 @@ test('conserva el monto original y los ceros iniciales de los folios', () => {
       tipo: 'GASTO',
       proveedor: 'Proveedor de prueba',
       mes: 10,
-      subtipo: null,
-      medioPago: null,
+      subtipo: 'Factura',
+      medioPago: 'Cheque',
       informacionPago: null,
     },
+  });
+});
+
+test.each([undefined, '', ' \t '])('requiere el número cuando se paga por cheque: %s', (numeroCheque) => {
+  expect(validateInvoiceInput({ ...invoice, medioPago: 'Cheque', numeroCheque })).toMatchObject({
+    ok: false, errors: { numeroCheque: 'Ingresa el número de cheque.' },
+  });
+});
+
+test.each(['Transferencia', 'Tarjeta', null])('omite el número de cheque con medio %s', (medioPago) => {
+  expect(validateInvoiceInput({ ...invoice, medioPago })).toMatchObject({
+    ok: true, invoice: { subtipo: 'Factura', medioPago, numeroCheque: null },
+  });
+});
+
+test('informa un medio de pago desconocido', () => {
+  expect(validateInvoiceInput({ ...invoice, medioPago: 'otro' })).toMatchObject({
+    ok: false, errors: { medioPago: expect.any(String) },
   });
 });
 

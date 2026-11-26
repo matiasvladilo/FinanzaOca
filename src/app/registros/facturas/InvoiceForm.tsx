@@ -1,6 +1,8 @@
 import { AlertCircle, CheckCircle2, ChevronDown, FilePlus2, LoaderCircle, Save } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { INVOICE_API_PATH, RECORDS_BRANCHES, type InvoiceRecord } from '@/lib/gestion-locales/invoice-contract';
+import {
+  INVOICE_API_PATH, INVOICE_PAYMENT_METHODS, RECORDS_BRANCHES, type InvoiceRecord,
+} from '@/lib/gestion-locales/invoice-contract';
 import { INVOICE_TEXT_LIMITS, validateInvoiceInput } from '@/lib/gestion-locales/invoice-input';
 import { branchLabel, controlClass, errorClass, focusClass, panelClass, type InvoiceScope } from './invoice-ui';
 
@@ -16,10 +18,11 @@ type FieldProps = {
   required?: boolean;
   maxLength?: number;
   children?: React.ReactNode;
+  selection?: { value: string; onChange: React.ChangeEventHandler<HTMLSelectElement> };
   type?: 'text' | 'date' | 'number';
 };
 
-function Field({ name, label, errors, className = '', required, maxLength, children, type = 'text' }: FieldProps) {
+function Field({ name, label, errors, className = '', required, maxLength, children, selection, type = 'text' }: FieldProps) {
   const id = useId();
   const error = errors?.[name];
   const props = {
@@ -37,7 +40,7 @@ function Field({ name, label, errors, className = '', required, maxLength, child
         <label htmlFor={id}>{label}</label>
         {required && <span aria-hidden="true" className="ml-1 text-[var(--text-2)]">*</span>}
       </div>
-      {children ? <select {...props} defaultValue="">{children}</select> : (
+      {children ? <select {...props} {...(selection ?? { defaultValue: '' })}>{children}</select> : (
         <input {...props} type={type} maxLength={maxLength} {...(type === 'number' ? { min: 1, step: 1, inputMode: 'numeric' } : {})} />
       )}
       {error && <p id={`${id}-error`} className="mt-1 text-[13px] text-[var(--risk-text)]">{error}</p>}
@@ -50,6 +53,7 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
   const requestId = useRef<string | null>(null);
   const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const errors = feedback?.kind === 'error' ? feedback.errors : undefined;
 
@@ -109,6 +113,7 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
 
       requestId.current = null;
       form.reset();
+      setPaymentMethod('');
       setFeedback({ kind: 'success', message: `Factura guardada en ${branchLabel(body.factura.sucursal)}.` });
       refreshHistory();
     } catch {
@@ -152,16 +157,25 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
             <Field name="proveedor" label="Proveedor o emisor" errors={errors} maxLength={INVOICE_TEXT_LIMITS.proveedor} required className={scope.role === 'admin' ? 'xl:col-span-2' : ''} />
             <Field name="totalFactura" label="Total factura (CLP)" type="number" errors={errors} required />
             <Field name="numeroFactura" label="Número de factura" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroFactura} />
+            <Field
+              name="medioPago"
+              label="Medio de pago"
+              errors={errors}
+              selection={{ value: paymentMethod, onChange: (event) => setPaymentMethod(event.target.value) }}
+            >
+              <option value="">Sin definir</option>
+              {INVOICE_PAYMENT_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
+            </Field>
+            {paymentMethod === 'Cheque' && (
+              <Field name="numeroCheque" label="Número de cheque" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroCheque} required />
+            )}
           </div>
           <details className="group rounded-xl border border-[var(--border-2)]">
             <summary className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 text-[13px] font-semibold text-[var(--brand-navy)] [&::-webkit-details-marker]:hidden ${focusClass}`}>
               Información adicional (opcional)
               <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
             </summary>
-            <div className="grid gap-x-4 gap-y-3 border-t border-[var(--border-2)] p-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Field name="subtipo" label="Subtipo" errors={errors} maxLength={INVOICE_TEXT_LIMITS.subtipo} />
-              <Field name="medioPago" label="Medio de pago" errors={errors} maxLength={INVOICE_TEXT_LIMITS.medioPago} />
-              <Field name="numeroCheque" label="Número de cheque" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroCheque} />
+            <div className="border-t border-[var(--border-2)] p-3">
               <Field name="informacionPago" label="Información de pago" errors={errors} maxLength={INVOICE_TEXT_LIMITS.informacionPago} />
             </div>
           </details>

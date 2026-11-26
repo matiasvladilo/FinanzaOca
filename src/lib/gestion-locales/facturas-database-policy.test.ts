@@ -10,9 +10,10 @@ const bilbao = recordsClaims({ username: 'bilbao-prueba', role: 'local', branch:
 const laReina = recordsClaims({ username: 'reina-prueba', role: 'local', branch: 'la-reina' });
 const insertInvoice = `
   INSERT INTO public.gestion_locales_facturas
-    (branch, fecha, fecha_emision, tipo, proveedor, total_factura, subtipo, numero_factura, request_id)
-  VALUES ($1, '2026-11-26', '2026-10-30', 'GASTO', $2, $3, $4, $5, $6)
+    (branch, fecha, fecha_emision, tipo, proveedor, total_factura, numero_factura, request_id)
+  VALUES ($1, '2026-11-26', '2026-10-30', 'GASTO', $2, $3, $4, $5)
 `;
+const legacy = ['bilbao', '  Proveedor   Uno ', 12000, ' FO-148 ', randomUUID()];
 
 let db: PGlite;
 
@@ -34,6 +35,14 @@ beforeAll(async () => {
   const migration = new URL('../../../supabase/migrations/20261126142536_gestion_locales_facturas.sql', import.meta.url);
   await db.exec(readFileSync(migration, 'utf8'));
   await db.exec('RESET ROLE');
+  await asRole(bilbao, (tx) => tx.query(insertInvoice, legacy));
+  const paymentMigration = new URL('../../../supabase/migrations/20261126150606_gestion_locales_facturas_pago.sql', import.meta.url);
+  await db.exec('SET ROLE migration_owner');
+  try {
+    await db.exec(readFileSync(paymentMigration, 'utf8'));
+  } finally {
+    await db.exec('RESET ROLE');
+  }
 }, 15000);
 
 afterAll(async () => {
@@ -53,7 +62,7 @@ function asRole<T>(
 }
 
 function invoiceValues(branch: string) {
-  return [branch, 'Proveedor de prueba', 12000, null, null, randomUUID()];
+  return [branch, 'Proveedor de prueba', 12000, null, randomUUID()];
 }
 
 test('RLS limita las lecturas de facturas a la sucursal del local', async () => {
@@ -102,14 +111,14 @@ test('la creación deriva el actor y el mes de emisión y valida el total entero
   const result = await asRole(bilbao, (tx) => tx.query(
     `${insertInvoice} RETURNING id, mes, estado, created_by, total_factura::text AS total,
       (created_at = updated_at) AS same_timestamp`,
-    ['bilbao', 'Proveedor de prueba', maxTotal, null, null, randomUUID()],
+    ['bilbao', 'Proveedor de prueba', maxTotal, null, randomUUID()],
   ));
   expect(result.rows).toEqual([{
     id: expect.any(String), mes: 10, estado: 'registrada', created_by: 'bilbao-prueba',
     total: maxTotal, same_timestamp: true,
   }]);
   for (const total of [0, -1, '9007199254740992']) {
-    const invalid = ['bilbao', 'Proveedor de prueba', total, null, null, randomUUID()];
+    const invalid = ['bilbao', 'Proveedor de prueba', total, null, randomUUID()];
     await expect(asRole(admin, (tx) => tx.query(insertInvoice, invalid))).rejects.toMatchObject({ code: '23514' });
   }
   await expect(asRole(admin, (tx) => tx.query(
@@ -119,14 +128,14 @@ test('la creación deriva el actor y el mes de emisión y valida el total entero
 });
 
 test('los campos de texto de una factura respetan sus límites en caracteres', async () => {
-  const limits = [240, 80, 100, 100, 120, 1000];
+  const limits = [240, 100, 100, 1000];
   const values = limits.map((limit) => 'á'.repeat(limit));
   const sql = `
     INSERT INTO public.gestion_locales_facturas (
       branch, fecha, fecha_emision, tipo, total_factura, request_id,
-      proveedor, subtipo, numero_factura, numero_cheque, medio_pago, informacion_pago
+      proveedor, numero_factura, numero_cheque, medio_pago, informacion_pago
     )
-    VALUES ('bilbao', '2026-11-26', '2026-10-30', 'GASTO', 12000, $1, $2, $3, $4, $5, $6, $7)
+    VALUES ('bilbao', '2026-11-26', '2026-10-30', 'GASTO', 12000, $1, $2, $3, $4, 'Cheque', $5)
     RETURNING id
   `;
   await expect(asRole(bilbao, (tx) => tx.query(sql, [randomUUID(), ...values])))
@@ -159,7 +168,7 @@ test('las funciones internas viven en un esquema privado con acceso mínimo', as
 
 test('un reintento por sucursal emite un solo registro y un solo evento sin folio', async () => {
   const values = invoiceValues('bilbao');
-  const requestId = values[5];
+  const requestId = values[4];
   const sql = `${insertInvoice} ON CONFLICT (branch, request_id) DO NOTHING RETURNING id`;
   const created = await asRole(bilbao, (tx) => tx.query<{ id: string }>(sql, values));
   expect(created.rows).toHaveLength(1);
@@ -178,17 +187,44 @@ test('un reintento por sucursal emite un solo registro y un solo evento sin foli
   expect(retried.rows).toEqual([{ id: created.rows[0].id, factura_id: created.rows[0].id }]);
 });
 
-test('el folio es único por sucursal, tipo, subtipo y proveedor con espacios y mayúsculas normalizados', async () => {
-  const values = ['bilbao', '  Proveedor   Uno ', 12000, 'Factura   Exenta', ' FO-148 ', randomUUID()];
-  await asRole(bilbao, (tx) => tx.query(insertInvoice, values));
-  const duplicate = ['bilbao', 'proveedor uno', 23000, 'factura exenta', 'fo-148', randomUUID()];
+test('el folio normalizado también detecta duplicados de facturas previas a la migración', async () => {
+  const duplicate = ['bilbao', 'proveedor uno', 23000, 'fo-148', randomUUID()];
   await expect(asRole(admin, (tx) => tx.query(insertInvoice, duplicate))).rejects.toMatchObject({
     code: '23505', constraint: 'gestion_locales_facturas_unique_folio_idx',
   });
   await expect(asRole(laReina, (tx) => tx.query(insertInvoice, ['la-reina', ...duplicate.slice(1)])))
     .resolves.toBeDefined();
-  await expect(asRole(bilbao, (tx) => tx.query(insertInvoice, ['bilbao', 'proveedor uno', 23000, null, 'fo-148', randomUUID()])))
-    .resolves.toBeDefined();
+  expect((await asRole(bilbao, (tx) => tx.query(`
+    SELECT f.subtipo, e.snapshot->>'subtipo' AS subtipo_original
+    FROM public.gestion_locales_facturas f JOIN public.gestion_locales_factura_events e ON e.factura_id = f.id
+    WHERE f.request_id = $1
+  `, [legacy[4]]))).rows).toEqual([{ subtipo: 'Factura', subtipo_original: null }]);
+});
+
+test('la base fija el subtipo y valida el número de cheque en escrituras directas', async () => {
+  const payment = `
+    INSERT INTO public.gestion_locales_facturas (
+      branch, fecha, fecha_emision, tipo, proveedor, total_factura, request_id, medio_pago, numero_cheque
+    ) VALUES ('bilbao', '2026-11-26', '2026-10-30', 'GASTO', 'Prueba pago', 12000, $1, $2, $3)
+    RETURNING subtipo, medio_pago, numero_cheque
+  `;
+  for (const [medio, cheque] of [['Cheque', '00004'], ['Transferencia', null], ['Tarjeta', null], [null, null]]) {
+    expect((await asRole(bilbao, (tx) => tx.query(payment, [randomUUID(), medio, cheque]))).rows)
+      .toEqual([{ subtipo: 'Factura', medio_pago: medio, numero_cheque: cheque }]);
+  }
+  for (const [medio, cheque] of [['Cheque', null], ['Cheque', ' \t '], ['Transferencia', '00004'], ['Tarjeta', '00004'], [null, '00004'], ['Otro', null]]) {
+    await expect(asRole(bilbao, (tx) => tx.query(payment, [randomUUID(), medio, cheque])))
+      .rejects.toMatchObject({ code: '23514', constraint: 'gestion_locales_facturas_payment_details_check' });
+  }
+  const withSubtype = `
+    INSERT INTO public.gestion_locales_facturas
+      (branch, fecha, fecha_emision, tipo, proveedor, total_factura, request_id, subtipo)
+    VALUES ('bilbao', '2026-11-26', '2026-10-30', 'GASTO', 'Prueba pago', 12000, $1, $2)
+  `;
+  for (const subtipo of [null, 'Otro']) {
+    await expect(asRole(bilbao, (tx) => tx.query(withSubtype, [randomUUID(), subtipo])))
+      .rejects.toMatchObject({ code: '23514', constraint: 'gestion_locales_facturas_subtipo_factura_check' });
+  }
 });
 
 test('la auditoría registra el valor original, el actor y la fecha de creación en la misma transacción', async () => {
