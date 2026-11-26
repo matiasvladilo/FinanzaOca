@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
 import { verifySession } from '@/lib/session';
+import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
   '/login',
@@ -37,7 +38,13 @@ export async function middleware(req: NextRequest) {
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return toLogin(req);
 
-  // Rol 'local': solo puede acceder a /ventas y sus APIs
+  if (pathname === AREAS_PATH || isRecordsPath(pathname)) {
+    return canChooseArea(user)
+      ? NextResponse.next()
+      : NextResponse.redirect(new URL(financePath(user.role), req.url));
+  }
+
+  // En análisis, el rol 'local' conserva /ventas y sus APIs.
   if (user.role === 'local') {
     const isAllowed =
       pathname.startsWith('/ventas') ||

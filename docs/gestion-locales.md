@@ -135,11 +135,13 @@ Acceso a la plataforma actual, manteniendo:
 - filtros, informes y comparaciones;
 - restricciones vigentes que no contradigan esta especificación.
 
-La pantalla de selección es una ruta nueva y neutral. La ruta `/` y las demás rutas financieras no deben reutilizarse para reconstruir o duplicar el dashboard. El nombre final de la nueva ruta debe definirse al implementar; una opción coherente es `/areas`.
+La pantalla de selección se encuentra en `/areas`. El administrador abre el análisis en `/` y el usuario de local lo abre en `/ventas`. Ingreso de registros tiene su espacio en `/registros`. Los roles heredados `usuario` y `produccion` conservan sus respectivas entradas en `/` y `/produccion`.
 
 ### 4.2 Selector permanente
 
 Ambas áreas deben ofrecer un selector persistente que permita cambiar entre **Ingreso de registros** y **Análisis financiero** sin cerrar sesión.
+
+El selector está en la barra lateral de escritorio y en la navegación inferior móvil. Al pasar de análisis a registros, pide confirmar porque algunos filtros transitorios pueden restablecerse.
 
 Requisitos:
 

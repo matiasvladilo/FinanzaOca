@@ -1,15 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { getClientSession, type ClientSession } from '@/lib/session-client';
+import { usePathname } from 'next/navigation';
+import type { SessionUser } from '@/lib/auth';
+import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
+import AreaSwitcher from './AreaSwitcher';
+import LogoutButton from './LogoutButton';
 import {
   LayoutDashboard, TrendingUp,
-  Trash2, LogOut, Gauge, BarChart3, Factory, FileText,
+  Trash2, Gauge, BarChart3, Factory, FileText,
 } from 'lucide-react';
-
-type SessionUser = ClientSession;
 
 const navItems = [
   { label: 'Dashboard',     href: '/',              icon: LayoutDashboard },
@@ -24,37 +24,21 @@ const navItems = [
   { label: 'Informes',      href: '/informes',       icon: FileText },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ user }: { user: Pick<SessionUser, 'username' | 'role' | 'sucursal'> | null }) {
   const pathname = usePathname();
-  const router = useRouter();
+  if (!user || pathname === '/login' || pathname === AREAS_PATH) return null;
+
   const isActive = (href: string) => pathname === href;
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [isLocalRole, setIsLocalRole] = useState(false);
-  const [isProduccionRole, setIsProduccionRole] = useState(false);
-
-  useEffect(() => {
-    const s = getClientSession();
-    setUser(s);
-    setIsLocalRole(s?.role === 'local');
-    setIsProduccionRole(s?.role === 'produccion');
-  }, []);
-
-  const visibleNavItems = isLocalRole
+  const inRecords = isRecordsPath(pathname);
+  const showAreaSwitcher = canChooseArea(user);
+  const areaSwitcher = showAreaSwitcher && (
+    <AreaSwitcher inRecords={inRecords} analysisHref={financePath(user.role)} />
+  );
+  const visibleNavItems = user.role === 'local'
     ? navItems.filter(i => i.href === '/ventas')
-    : isProduccionRole
+    : user.role === 'produccion'
     ? navItems.filter(i => i.href === '/produccion')
     : navItems;
-
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      router.replace('/login');
-      router.refresh();
-    }
-  };
-
-  if (pathname === '/login') return null;
 
   return (
     <>
@@ -76,55 +60,52 @@ export default function Sidebar() {
           </div>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {visibleNavItems.map(({ label, href, icon: Icon }) => {
-            const active = isActive(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className="flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150"
-                style={active
-                  ? { background: 'var(--active-bg)', color: 'var(--active-text)' }
-                  : { color: 'var(--text-3)' }}
-                onMouseEnter={e => { if (!active) { e.currentTarget.style.background = 'var(--hover)'; e.currentTarget.style.color = 'var(--text)'; } }}
-                onMouseLeave={e => { if (!active) { e.currentTarget.style.background = ''; e.currentTarget.style.color = 'var(--text-3)'; } }}
-              >
-                <Icon className="w-4 h-4 flex-shrink-0" style={{ color: active ? 'var(--active-text)' : 'var(--text-3)' }} />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
+        <div className="flex-1 overflow-y-auto">
+          {showAreaSwitcher && (
+            <div className="border-b border-[var(--sidebar-border)] p-3">{areaSwitcher}</div>
+          )}
+          {!inRecords && (
+            <nav aria-label="Secciones de análisis" className="space-y-1 px-3 py-4">
+              {visibleNavItems.map(({ label, href, icon: Icon }) => {
+                const active = isActive(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    className="flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150"
+                    style={active
+                      ? { background: 'var(--active-bg)', color: 'var(--active-text)' }
+                      : { color: 'var(--text-3)' }}
+                    onMouseEnter={e => { if (!active) { e.currentTarget.style.background = 'var(--hover)'; e.currentTarget.style.color = 'var(--text)'; } }}
+                    onMouseLeave={e => { if (!active) { e.currentTarget.style.background = ''; e.currentTarget.style.color = 'var(--text-3)'; } }}
+                  >
+                    <Icon className="w-4 h-4 flex-shrink-0" style={{ color: active ? 'var(--active-text)' : 'var(--text-3)' }} />
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+        </div>
 
         {/* User */}
         <div className="px-4 py-4 border-t" style={{ borderColor: 'var(--sidebar-border)' }}>
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-              {user?.username?.[0]?.toUpperCase() ?? '?'}
+              {user.username[0]?.toUpperCase() ?? '?'}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[12px] font-semibold truncate" style={{ color: 'var(--text)' }}>{user?.username ?? '–'}</p>
-              <p className="text-[10px] truncate" style={{ color: 'var(--text-3)' }}>{user?.role ?? ''}</p>
+              <p className="text-[12px] font-semibold truncate" style={{ color: 'var(--text)' }}>{user.username}</p>
+              <p className="text-[10px] truncate" style={{ color: 'var(--text-3)' }}>{user.role}</p>
             </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Cerrar sesión y volver al login"
-              title="Cerrar sesión"
-              className="flex-shrink-0 rounded-lg p-1.5 transition-colors hover:text-red-500"
-              style={{ color: 'var(--text-3)' }}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+            <LogoutButton iconOnly />
           </div>
         </div>
       </aside>
 
       {/* ── Mobile bottom navigation (< md) ──────────────────────────────── */}
-      <nav
-        className="fixed bottom-0 left-0 right-0 z-40 flex md:hidden border-t overflow-hidden"
+      <div
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden border-t"
         style={{
           background: 'var(--sidebar-bg)',
           borderColor: 'var(--sidebar-border)',
@@ -134,28 +115,35 @@ export default function Sidebar() {
           paddingBottom: 'env(safe-area-inset-bottom)',
         }}
       >
-        {visibleNavItems.map(({ label, href, icon: Icon }) => {
-          const active = isActive(href);
-          const shortLabel: Record<string, string> = {
-            'Factor Índice': 'Factor',
-            'Dashboard': 'Inicio',
-            'Producción': 'Produc.',
-          };
-          return (
-            <Link
-              key={href}
-              href={href}
-              className="flex-1 min-w-0 flex flex-col items-center justify-center py-2.5 gap-0.5 transition-colors"
-              style={{ color: active ? 'var(--active-text)' : 'var(--text-3)' }}
-            >
-              <Icon className="w-5 h-5 flex-shrink-0" />
-              <span className="text-[8px] font-semibold tracking-wide truncate w-full text-center px-0.5">
-                {shortLabel[label] ?? label}
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
+        {showAreaSwitcher && (
+          <div className="px-3 py-1.5">{areaSwitcher}</div>
+        )}
+        {!inRecords && (
+          <nav aria-label="Secciones de análisis" className="flex overflow-hidden">
+            {visibleNavItems.map(({ label, href, icon: Icon }) => {
+              const active = isActive(href);
+              const shortLabel: Record<string, string> = {
+                'Factor Índice': 'Factor',
+                'Dashboard': 'Inicio',
+                'Producción': 'Produc.',
+              };
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className="flex-1 min-w-0 flex flex-col items-center justify-center py-2.5 gap-0.5 transition-colors"
+                  style={{ color: active ? 'var(--active-text)' : 'var(--text-3)' }}
+                >
+                  <Icon className="w-5 h-5 flex-shrink-0" />
+                  <span className="text-[8px] font-semibold tracking-wide truncate w-full text-center px-0.5">
+                    {shortLabel[label] ?? label}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </div>
     </>
   );
 }

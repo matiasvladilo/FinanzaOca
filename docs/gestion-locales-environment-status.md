@@ -37,6 +37,8 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 
 ## Qué sigue
 
-- [ ] Definir y construir la selección de áreas y el selector permanente con la autenticación existente.
-- [ ] Probar la navegación y los permisos de administrador y usuario de local con datos de prueba.
-- [ ] Preparar la base de datos de pruebas para Gestión de Locales y verificar permisos en el servidor y en la base de datos.
+- [x] Construir la selección de áreas y el selector permanente con la autenticación existente.
+- [x] Probar el login, el acceso a las nuevas rutas y la navegación con administrador y usuario de local en el entorno aislado. [Plan de navegación](superpowers/plans/2026-11-25-gestion-locales-area-navigation.md)
+- [ ] Preparar la base de datos de pruebas para Gestión de Locales.
+- [ ] Implementar Facturas y comprobar permisos por sucursal en el servidor y en la base de datos.
+- [ ] Implementar Traspasos Financieros, Cierre de Caja, Merma e Historial.
