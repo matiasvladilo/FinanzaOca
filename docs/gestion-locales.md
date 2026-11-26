@@ -345,6 +345,8 @@ El receptor confirma el traspaso o informa una discrepancia. Solo los traspasos 
 
 La confirmación debe ser una operación atómica e idempotente: ajusta ambos locales una sola vez o no ajusta ninguno.
 
+En la vista de Traspasos, el local de origen registra el movimiento y puede volver a enviar uno observado. Los locales participantes pueden observar un traspaso pendiente. El destino o un administrador puede confirmarlo. Un administrador puede cancelar un traspaso, incluido uno confirmado. Cada acción guarda el motivo y el actor. Un traspaso cancelado libera el saldo reservado.
+
 ### 9.5 Fórmula financiera
 
 ```text
@@ -356,6 +358,8 @@ Gasto ajustado = gastos originales
 ```
 
 El gasto consolidado de la empresa no cambia por un traspaso entre sucursales incluidas en el mismo consolidado. El control de cheques conserva el monto original pagado.
+
+En staging, la vista de Traspasos muestra los ajustes confirmados por mes y sucursal. El tablero financiero existente conserva su fuente histórica mientras se valida la fecha de corte y la combinación de fuentes necesarias para incorporar estos ajustes una sola vez.
 
 ### 9.6 Fecha de imputación y períodos
 

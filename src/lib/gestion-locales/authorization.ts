@@ -18,7 +18,7 @@ type BranchResult =
   | { ok: true; branch: RecordsBranch | null }
   | { ok: false; reason: 'invalid-branch' | 'outside-scope' };
 
-function normalizeBranch(value: unknown): RecordsBranch | undefined {
+export function normalizeBranch(value: unknown): RecordsBranch | undefined {
   if (typeof value !== 'string') return undefined;
   const alias = value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[\s-]+/g, '');
   return branchAliases.get(alias);

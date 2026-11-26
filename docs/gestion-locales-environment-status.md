@@ -46,5 +46,6 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Implementar creación, consulta y trazabilidad de Facturas en staging. [Plan y verificación de Facturas](superpowers/plans/2026-11-26-gestion-locales-facturas.md)
 - [x] Validar en formulario, servidor y Supabase staging el subtipo fijo Factura y el número obligatorio para pagos por cheque.
 - [x] Implementar correcciones, anulaciones, restauración, historial y reglas por período en Facturas. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-facturas-acciones.md)
-- [ ] Implementar Traspasos Financieros y verificar sus ajustes en los indicadores.
+- [x] Implementar Traspasos Financieros, reservas de Facturas y ajustes por mes y sucursal en staging. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-traspasos.md)
+- [ ] Integrar los ajustes confirmados en los indicadores con una fecha de corte por fuente.
 - [ ] Implementar Cierre de Caja, Merma e Historial general.

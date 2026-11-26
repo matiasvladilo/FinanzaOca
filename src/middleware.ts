@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
 import { verifySession } from '@/lib/session';
 import { INVOICE_API_PATH } from '@/lib/gestion-locales/invoice-contract';
+import { TRANSFER_API_PATH } from '@/lib/gestion-locales/transfer-contract';
 import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
@@ -30,7 +31,7 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // El handler verifica la sesión y devuelve errores JSON en lugar de redirecciones.
-  if (pathname === INVOICE_API_PATH) return NextResponse.next();
+  if (pathname === INVOICE_API_PATH || pathname === TRANSFER_API_PATH) return NextResponse.next();
 
   // Permitir rutas públicas
   if (PUBLIC_PATHS.some(p => pathname.startsWith(p))) {

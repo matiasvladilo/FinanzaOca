@@ -17,6 +17,11 @@ const routes = new Map([
   ['/facturas/periodos', { resource: 'gestion_locales_periodos', methods: ['GET'], allowQuery: true }],
   ['/facturas/accion', { resource: 'rpc/gestion_locales_factura_accion', methods: ['POST'], allowQuery: false }],
   ['/facturas/periodo', { resource: 'rpc/gestion_locales_periodo_cambiar', methods: ['POST'], allowQuery: false }],
+  ['/traspasos', { resource: 'gestion_locales_traspasos', methods: ['GET'], allowQuery: true }],
+  ['/traspasos/historial', { resource: 'gestion_locales_traspaso_events', methods: ['GET'], allowQuery: true }],
+  ['/traspasos/ajustes', { resource: 'gestion_locales_traspaso_resumen', methods: ['GET'], allowQuery: true }],
+  ['/traspasos/crear', { resource: 'rpc/gestion_locales_traspaso_crear', methods: ['POST'], allowQuery: false }],
+  ['/traspasos/accion', { resource: 'rpc/gestion_locales_traspaso_accion', methods: ['POST'], allowQuery: false }],
 ]);
 const maximumBodyBytes = 24 * 1024;
 const upstreamTimeoutMilliseconds = 15_000;
@@ -56,19 +61,24 @@ function discardBody(response) {
   response.body?.cancel().catch(() => {});
 }
 
+function publicDatabaseCode(error, status) {
+  // PostgREST responds with 500 for these PL/pgSQL codes.
+  if ((error?.code === 'P0002' && error.message === 'not_found')
+    || (error?.code === 'P0003' && error.message === 'period_closed')) return error.code;
+  if (status >= 500) return null;
+  if (error?.code === '22023' && error.message === 'invalid_invoice') return 'invoice_capacity';
+  if (['23505', '22023'].includes(error?.code)) return error.code;
+  if (error?.code === 'P0001' && ['stale', 'invalid_state', 'invoice_capacity'].includes(error.message)) return error.message;
+  return null;
+}
+
 async function readUpstreamResponse(upstream) {
   if (upstream.status >= 400 && upstream.status <= 500 && upstream.body) {
     const stream = Readable.fromWeb(upstream.body);
     try {
       const body = await readBoundedBody(stream);
       const error = body && JSON.parse(body.toString('utf8'));
-      // PostgREST responds with 500 for these PL/pgSQL codes. Keep only the exact module faults.
-      const isModuleFault = (error?.code === 'P0002' && error.message === 'not_found')
-        || (error?.code === 'P0003' && error.message === 'period_closed');
-      const code = isModuleFault || (upstream.status < 500 && ['23505', '22023'].includes(error?.code))
-        ? error.code
-        : upstream.status < 500 && error?.code === 'P0001' && ['stale', 'invalid_state'].includes(error.message)
-          ? error.message : null;
+      const code = publicDatabaseCode(error, upstream.status);
       if (code) return Response.json({ code }, { status: upstream.status });
     } catch {
       // An unreadable or unrecognized error body is redacted.
@@ -100,7 +110,7 @@ export async function forwardInvoiceRequest(request, { fetchImpl = fetch, signal
   if (onlyHeader(headersDistinct, 'host') !== `${localHost}:${relayPort}`) {
     return relayError(400, 'invalid_host');
   }
-  const target = /^(\/facturas(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
+  const target = /^(\/(?:facturas|traspasos)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
   const route = target ? routes.get(target[1]) : undefined;
   if (!route || (target[2] && !route.allowQuery)) {
     return relayError(404, 'invalid_path');

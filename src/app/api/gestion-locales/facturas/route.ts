@@ -6,16 +6,10 @@ import {
 } from '@/lib/gestion-locales/invoice-contract';
 import { isCalendarDate, validateInvoiceInput, type InvoiceDraft } from '@/lib/gestion-locales/invoice-input';
 import { InvoiceStoreError, openInvoiceStore } from '@/lib/gestion-locales/invoice-store';
+import { readRecordsFields, recordsReply as reply, recordsUuid as uuid } from '@/lib/gestion-locales/records-api';
 import { SESSION_COOKIE } from '@/lib/session-cookies';
 
 export const runtime = 'nodejs';
-const MAX_BODY_BYTES = 24 * 1024;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function reply(body: object, status = 200) {
-  return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
-}
-
 function forbidden() {
   return reply({ message: 'No tienes acceso a las facturas de esa sucursal.' }, 403);
 }
@@ -29,6 +23,10 @@ function storeFailure(error: unknown) {
     if (error.code === 'unauthorized') return reply({ message: 'Vuelve a iniciar sesión.' }, 401);
     if (error.code === 'forbidden') return forbidden();
     if (error.code === 'not_found') return missingInvoice();
+    if (error.code === 'invoice_capacity') return reply({
+      message: 'Los traspasos vinculados reservan parte del importe de esta factura. Revisa su saldo y estado.',
+      code: error.code,
+    }, 409);
     if (error.code === 'invalid_input') return reply({ message: 'Revisa los datos enviados.' }, 400);
     if (error.code === 'period_closed') return reply({
       message: 'El período está cerrado. Verifica el mes de emisión y la autorización correspondiente.',
@@ -47,46 +45,6 @@ function storeFailure(error: unknown) {
     }, 503);
   }
   return reply({ message: 'No pudimos conectar con Facturas. Intenta de nuevo.' }, 502);
-}
-
-async function invoiceFields(req: NextRequest) {
-  if (req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
-    return reply({ message: 'Envía los datos en formato JSON.' }, 415);
-  }
-  const decoded = await readInvoiceBody(req);
-  if (decoded.tooLarge) return reply({ message: 'El envío excede el tamaño permitido.' }, 413);
-  const body = decoded.value;
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return reply({ message: 'Revisa los datos de la factura.' }, 400);
-  }
-  return body as Record<string, unknown>;
-}
-
-async function readInvoiceBody(req: NextRequest): Promise<{ value: unknown; tooLarge?: false } | { tooLarge: true }> {
-  if (Number(req.headers.get('content-length')) > MAX_BODY_BYTES) return { tooLarge: true };
-  if (!req.body) return { value: null };
-
-  const reader = req.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let bytes = 0;
-  let text = '';
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > MAX_BODY_BYTES) {
-        void reader.cancel().catch(() => {});
-        return { tooLarge: true };
-      }
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    return { value: JSON.parse(text + decoder.decode()) };
-  } catch {
-    return { value: null };
-  } finally {
-    reader.releaseLock();
-  }
 }
 
 export async function GET(req: NextRequest) {
@@ -130,7 +88,7 @@ export async function POST(req: NextRequest) {
   const actor = getRecordsActor(auth.user);
   if (!actor) return forbidden();
 
-  const body = await invoiceFields(req);
+  const body = await readRecordsFields(req, 'Revisa los datos de la factura.');
   if (body instanceof NextResponse) return body;
   const { sucursal, requestId } = body;
   const branch = resolveRecordsBranch(actor, sucursal);
@@ -157,7 +115,7 @@ export async function PATCH(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const actor = getRecordsActor(auth.user);
   if (!actor) return forbidden();
-  const body = await invoiceFields(req);
+  const body = await readRecordsFields(req, 'Revisa los datos de la factura.');
   if (body instanceof NextResponse) return body;
   const reason = typeof body.motivo === 'string' ? body.motivo.trim() : '';
   if (!reason || [...reason].length > MAX_INVOICE_REASON) {
