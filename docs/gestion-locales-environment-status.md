@@ -1,0 +1,42 @@
+# Estado del entorno de Gestión de Locales
+
+La rama `codex/gestion-locales` tiene un entorno local verificado en macOS. La prueba del 25 de noviembre de 2026 obtuvo HTTP 200 en `/login` con las conexiones salientes bloqueadas.
+
+- [x] Worktree `<FinanzaOca>/.worktrees/gestion-locales`, creado desde `26e57a2`.
+- [x] `.env.local` con configuración local, ignorado y fuera del control de versiones.
+- [x] Instalación con `npm ci` mediante el guard de entorno. Los manifiestos de dependencias conservaron sus hashes.
+- [x] Preflight con lista de variables permitidas, sin exponer sus valores.
+- [x] Pruebas del guard (13/13), Vitest (45/45) y ESLint de ambos scripts del guard.
+- [x] ESLint global registrado como línea base. Tiene 76 errores y 27 advertencias heredados. Con la excepción aprobada se exige lint dirigido de los archivos de código modificados.
+- [x] `/login` devolvió HTTP 200 y mostró «Iniciar sesión». El único socket TCP de Next escuchaba en `127.0.0.1:3100`. El servidor se detuvo al finalizar.
+
+## Repetir la comprobación
+
+Desde el worktree aislado, ejecutar en una terminal:
+
+```sh
+/usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network-outbound)' \
+  /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs \
+  /usr/local/bin/npm run dev -- --webpack --hostname 127.0.0.1 --port 3100
+```
+
+Con el servidor listo, ejecutar desde otra terminal:
+
+```sh
+/usr/bin/curl --noproxy '*' --max-time 25 --fail --silent --show-error \
+  --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:3100/login
+```
+
+Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el diff y restaurar solo la importación generada para que apunte a `./.next/types/routes.d.ts`.
+
+## Resultados de la comprobación
+
+- Webpack permitió compilar y servir el login con el bloqueo de red activo. Con Turbopack, el proceso auxiliar de PostCSS falló y el login devolvió HTTP 500.
+- En la primera prueba con Webpack, la resolución de Google Fonts falló y Next usó una fuente de respaldo. El sandbox mantuvo bloqueado el tráfico saliente del servidor durante ambas pruebas.
+- La comprobación cubrió la pantalla de login. La sesión iniciada y los permisos por rol corresponden a las pruebas del primer incremento funcional.
+
+## Qué sigue
+
+- [ ] Definir y construir la selección de áreas y el selector permanente con la autenticación existente.
+- [ ] Probar la navegación y los permisos de administrador y usuario de local con datos de prueba.
+- [ ] Preparar la base de datos de pruebas para Gestión de Locales y verificar permisos en el servidor y en la base de datos.

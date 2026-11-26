@@ -16,12 +16,12 @@
 - [x] Crear `docs/gestion-locales.md` con las decisiones vigentes.
 - [x] Diseñar el entorno aislado.
 - [x] Revisar y aprobar técnicamente la especificación del entorno.
-- [ ] Crear el worktree y la rama aislada.
-- [ ] Implementar y probar el wrapper de entorno saneado.
-- [ ] Instalar dependencias sin heredar variables productivas.
-- [ ] Registrar la línea base de tests y linter.
-- [ ] Levantar `/login` y verificar que no existan conexiones externas.
-- [ ] Documentar el entorno listo y el siguiente bloque de producto.
+- [x] Crear el worktree y la rama aislada.
+- [x] Implementar y probar el wrapper de entorno saneado.
+- [x] Instalar dependencias sin heredar variables productivas.
+- [x] Registrar la línea base de tests y linter.
+- [x] Levantar `/login` y verificar que no existan conexiones externas.
+- [x] Documentar el entorno listo y el siguiente bloque de producto.
 
 ## Estructura de archivos
 
@@ -39,7 +39,7 @@
 - Verify: `docs/superpowers/specs/2026-11-25-gestion-locales-development-environment-design.md`
 - Verify: `docs/superpowers/plans/2026-11-25-gestion-locales-development-environment.md`
 
-- [ ] **Step 1: Registrar el estado del árbol principal**
+- [x] **Step 1: Registrar el estado del árbol principal**
 
 Run:
 
@@ -53,7 +53,7 @@ git status --porcelain=v1 -z > /private/tmp/finanzaoca-primary-status.before
 
 Expected: branch `rediseño`; el estado muestra los cambios locales preexistentes, que no deben modificarse durante esta tarea.
 
-- [ ] **Step 2: Verificar que el directorio de worktrees está ignorado**
+- [x] **Step 2: Verificar que el directorio de worktrees está ignorado**
 
 Run:
 
@@ -63,7 +63,7 @@ git check-ignore -v .worktrees
 
 Expected: una regla de `.gitignore` para `.worktrees/`.
 
-- [ ] **Step 3: Verificar que la rama y la ruta destino no existen**
+- [x] **Step 3: Verificar que la rama y la ruta destino no existen**
 
 Run:
 
@@ -74,7 +74,7 @@ test ! -e .worktrees/gestion-locales
 
 Expected: ambos comandos terminan con código `0`, confirmando que no se sobrescribirá nada.
 
-- [ ] **Step 4: Crear el worktree desde el commit exacto del plan**
+- [x] **Step 4: Crear el worktree desde el commit exacto del plan**
 
 Run from the repository root:
 
@@ -86,7 +86,7 @@ git worktree add .worktrees/gestion-locales -b codex/gestion-locales "$gestion_l
 
 Expected: el primer comando confirma que el plan aprobado está dentro de `HEAD`; Git crea `.worktrees/gestion-locales` y la rama `codex/gestion-locales` en ese mismo commit.
 
-- [ ] **Step 5: Confirmar el aislamiento**
+- [x] **Step 5: Confirmar el aislamiento**
 
 Run:
 
@@ -108,7 +108,7 @@ Expected: el worktree está limpio en `codex/gestion-locales`; el árbol princip
 - Create: `.worktrees/gestion-locales/.env.gestion-locales.example`
 - Create, untracked: `.worktrees/gestion-locales/.env.local`
 
-- [ ] **Step 1: Escribir pruebas que inicialmente fallen**
+- [x] **Step 1: Escribir pruebas que inicialmente fallen**
 
 Create `scripts/run-gestion-locales-isolated.test.mjs`:
 
@@ -192,7 +192,7 @@ test('rechaza archivos Next.js de entorno adicionales', () => {
 });
 ```
 
-- [ ] **Step 2: Ejecutar las pruebas y comprobar el fallo rojo**
+- [x] **Step 2: Ejecutar las pruebas y comprobar el fallo rojo**
 
 Run from `.worktrees/gestion-locales`:
 
@@ -202,7 +202,7 @@ env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/private/tmp /usr/local/bin/node
 
 Expected: FAIL with `ERR_MODULE_NOT_FOUND` for `run-gestion-locales-isolated.mjs`.
 
-- [ ] **Step 3: Implementar el wrapper mínimo**
+- [x] **Step 3: Implementar el wrapper mínimo**
 
 Create `scripts/run-gestion-locales-isolated.mjs`:
 
@@ -320,7 +320,7 @@ if (isMain) main().catch(error => {
 });
 ```
 
-- [ ] **Step 4: Crear las configuraciones segura y de ejemplo**
+- [x] **Step 4: Crear las configuraciones segura y de ejemplo**
 
 Create `.env.gestion-locales.example`:
 
@@ -333,7 +333,7 @@ PORT=3100
 
 Replace `<base-commit>` with the recorded worktree base commit, producing a unique local-only value. Create the ignored `.env.local` with those safe values. Do not copy or open the main worktree's `.env.local`.
 
-- [ ] **Step 5: Ejecutar las pruebas y el preflight**
+- [x] **Step 5: Ejecutar las pruebas y el preflight**
 
 Run:
 
@@ -342,9 +342,9 @@ env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/private/tmp /usr/local/bin/node
 env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/private/tmp /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs --check
 ```
 
-Expected: 5 tests PASS; preflight prints only `GESTION_LOCALES_ENV`, `NEXT_TELEMETRY_DISABLED`, `NODE_ENV`, `NPM_CONFIG_CACHE`, `PATH`, `PORT`, `SESSION_SECRET` and `TMPDIR` as key names, never values.
+Recorded result: 13 tests PASS. Preflight prints only `GESTION_LOCALES_ENV`, `NEXT_TELEMETRY_DISABLED`, `NODE_ENV`, `NPM_CONFIG_CACHE`, `PATH`, `PORT`, `SESSION_SECRET` and `TMPDIR` as key names.
 
-- [ ] **Step 6: Commit del guard**
+- [x] **Step 6: Commit del guard**
 
 Run:
 
@@ -361,7 +361,7 @@ Expected: `.env.local` remains untracked/ignored and is not part of the commit.
 - Verify: `.worktrees/gestion-locales/package-lock.json`
 - Verify: `.worktrees/gestion-locales/package.json`
 
-- [ ] **Step 1: Instalar con el wrapper saneado**
+- [x] **Step 1: Instalar con el wrapper saneado**
 
 Run from `.worktrees/gestion-locales`:
 
@@ -373,7 +373,7 @@ Expected: exit `0`; `package-lock.json` remains unchanged.
 
 If the command exits nonzero or changes `package-lock.json`, stop immediately and report the baseline failure before running any later step.
 
-- [ ] **Step 2: Ejecutar la suite nativa del guard otra vez**
+- [x] **Step 2: Ejecutar la suite nativa del guard otra vez**
 
 Run:
 
@@ -381,9 +381,9 @@ Run:
 /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs /usr/local/bin/node --test scripts/run-gestion-locales-isolated.test.mjs
 ```
 
-Expected: 5 tests PASS. If any test fails, stop immediately and report it before running the existing suite.
+Expected: 13 tests PASS. If any test fails, stop immediately and report it before running the existing suite.
 
-- [ ] **Step 3: Ejecutar la suite existente**
+- [x] **Step 3: Ejecutar la suite existente**
 
 Run:
 
@@ -395,7 +395,7 @@ Expected: exit `0`, with the existing Vitest suite reporting zero failures.
 
 If the command exits nonzero, stop immediately and report the failing tests before running the linter.
 
-- [ ] **Step 4: Ejecutar el linter existente**
+- [x] **Step 4: Ejecutar el linter existente**
 
 Run:
 
@@ -403,13 +403,13 @@ Run:
 /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs /usr/local/bin/npm run lint
 ```
 
-Expected: exit `0`, with zero ESLint errors.
+Original expected result: exit `0`, with zero ESLint errors.
 
-If the command exits nonzero, stop immediately and report the exact ESLint summary. Do not continue to Task 4.
+Recorded baseline on 2026-11-25: exit `1`, with 76 errors and 27 warnings in pre-existing files outside the isolated-environment changes. The application suite still passed 45/45 tests and the guard passed 13/13 tests. With explicit user authorization, this inherited lint debt does not block Task 4. From this point forward, every changed source file must pass targeted ESLint, while the global lint result remains recorded without applying unrelated fixes.
 
-- [ ] **Step 5: Aplicar la regla de baseline**
+- [x] **Step 5: Aplicar la regla de baseline**
 
-Confirm that none of the immediate stop conditions above occurred. Record command, exit code and concise result for each baseline check. Do not implement unrelated fixes.
+Record command, exit code and concise result for each baseline check. Do not implement unrelated lint fixes. Continue only under the explicit inherited-lint exception documented in Step 4.
 
 ### Task 4: Levantar y comprobar la superficie segura
 
@@ -417,17 +417,19 @@ Confirm that none of the immediate stop conditions above occurred. Record comman
 - Verify: `.worktrees/gestion-locales/src/app/login/page.tsx`
 - Verify: `.worktrees/gestion-locales/src/middleware.ts`
 
-- [ ] **Step 1: Iniciar Next.js mediante el wrapper**
+- [x] **Step 1: Iniciar Next.js mediante el wrapper**
 
 Run in a persistent terminal from `.worktrees/gestion-locales`. The macOS sandbox policy denies every outbound network connection for the server and its descendants while retaining local inbound access:
 
 ```bash
-/usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network-outbound)' /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs /usr/local/bin/npm run dev -- --hostname 127.0.0.1 --port 3100
+/usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network-outbound)' /usr/local/bin/node scripts/run-gestion-locales-isolated.mjs /usr/local/bin/npm run dev -- --webpack --hostname 127.0.0.1 --port 3100
 ```
 
 Expected: Next.js reports ready at `http://127.0.0.1:3100` and the preflight lists only allowed key names. If the sandboxed server cannot start, stop and report the incompatibility; do not retry without the deny policy.
 
-- [ ] **Step 2: Solicitar únicamente `/login`**
+Recorded diagnostic: the default Turbopack path returned HTTP 500 because its PostCSS helper process could not initialize under `sandbox-exec`. Changing only the bundler to the supported `--webpack` option produced HTTP 200 while preserving the same outbound-deny policy. Webpack is therefore the required development bundler for this isolated environment.
+
+- [x] **Step 2: Solicitar únicamente `/login`**
 
 Run in another terminal:
 
@@ -437,7 +439,7 @@ Run in another terminal:
 
 Expected: exit `0`; the response is the FinanzaOca login page.
 
-- [ ] **Step 3: Verificar sockets del proceso servidor**
+- [x] **Step 3: Verificar sockets del proceso servidor**
 
 Run:
 
@@ -448,11 +450,11 @@ gestion_locales_server_pid=$(/usr/sbin/lsof -nP -iTCP:3100 -sTCP:LISTEN -t | hea
 
 Expected: the process only listens on `127.0.0.1:3100`. The absence of outbound traffic is enforced by `sandbox-exec`; the socket snapshot is supporting evidence for the local listener, not proof about previously closed connections.
 
-- [ ] **Step 4: Revisar logs del servidor**
+- [x] **Step 4: Revisar logs del servidor**
 
-Expected: no requests or errors mention Supabase, Google Sheets, Resend, Anthropic, PredictHQ or hosts externos. Stop the server after capturing the result.
+Expected: no successful external connections and no requests or errors mention Supabase, Google Sheets, Resend, Anthropic or PredictHQ. Next attempted to resolve Google Fonts three times; the outbound-deny policy blocked every attempt with `ENOTFOUND` and Next used its local fallback font. Stop the server after capturing the result.
 
-- [ ] **Step 5: Revertir únicamente el cambio generado por Next.js**
+- [x] **Step 5: Revertir únicamente el cambio generado por Next.js**
 
 Run:
 
@@ -478,35 +480,11 @@ Run `git diff -- next-env.d.ts` again. Expected: no output.
 **Files:**
 - Create: `.worktrees/gestion-locales/docs/gestion-locales-environment-status.md`
 
-- [ ] **Step 1: Crear el informe con evidencia real**
+- [x] **Step 1: Crear el informe con evidencia real**
 
-Create `docs/gestion-locales-environment-status.md` with this structure, replacing placeholders with actual results:
+El [estado del entorno](../../gestion-locales-environment-status.md) registra la evidencia de la prueba, el comando de arranque y el checklist del siguiente incremento.
 
-```markdown
-# Estado del entorno de Gestión de Locales
-
-- [x] Worktree: `<absolute path>`
-- [x] Rama: `codex/gestion-locales`
-- [x] Commit de origen: `<commit>`
-- [x] `.worktrees/` ignorado por Git
-- [x] `.env.local` aislado y no versionado
-- [x] Preflight de variables: `<result>`
-- [x] Pruebas del guard: `5 passing`
-- [x] Suite Vitest: `<count> passing`
-- [x] ESLint: `<result>`
-- [x] Login local: `http://127.0.0.1:3100/login`
-- [x] Tráfico saliente durante la comprobación: bloqueado por política `sandbox-exec`
-
-## Producción
-
-No se copiaron credenciales. El servidor se ejecutó con tráfico saliente denegado por el sistema, por lo que la comprobación no pudo realizar lecturas ni escrituras contra Supabase, Google Sheets u otras integraciones productivas.
-
-## Qué sigue
-
-Diseñar y planificar el primer incremento funcional: selección de áreas y navegación persistente, todavía con datos locales.
-```
-
-- [ ] **Step 2: Verificar que no se rastrea `.env.local`**
+- [x] **Step 2: Verificar que no se rastrea `.env.local`**
 
 Run:
 
@@ -516,18 +494,18 @@ git status --short
 git diff --check
 ```
 
-Expected: `.env.local` is ignored; only the status document is pending.
+Expected: `.env.local` is ignored. The status document and the updates to this plan are the only changes for this step.
 
-- [ ] **Step 3: Commit del estado validado**
+- [x] **Step 3: Commit del estado validado**
 
 Run:
 
 ```bash
-git add docs/gestion-locales-environment-status.md
+git add docs/gestion-locales-environment-status.md docs/superpowers/plans/2026-11-25-gestion-locales-development-environment.md
 git commit -m "docs: record isolated environment baseline"
 ```
 
-- [ ] **Step 4: Verificación final**
+- [x] **Step 4: Verificación final**
 
 Run:
 
