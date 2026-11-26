@@ -1,4 +1,5 @@
-import { ArrowRightLeft, ClipboardList, FileText, History, Store, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, Store, Trash2 } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import LogoutButton from '@/components/layout/LogoutButton';
 import { getSucursalConfig } from '@/config/sucursales';
@@ -7,7 +8,6 @@ import { requireAreaSession } from '@/lib/session-page';
 export const metadata = { title: 'Ingreso de registros | FinanzasOca' };
 
 const modules = [
-  { title: 'Facturas', icon: FileText },
   { title: 'Traspasos financieros', icon: ArrowRightLeft },
   { title: 'Cierre de caja', icon: ClipboardList },
   { title: 'Merma', icon: Trash2 },
@@ -31,6 +31,22 @@ export default async function RegistrosPage() {
           <Store aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--brand-navy)]" />
           {branch ? `Sucursal asignada: ${scope}` : scope}
         </p>
+        <Link
+          href="/registros/facturas"
+          prefetch={false}
+          aria-labelledby="registros-facturas-titulo"
+          aria-describedby="registros-facturas-descripcion"
+          className="mb-4 flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
+            <FileText aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="registros-facturas-titulo" className="text-base font-bold">Facturas</h2>
+            <p id="registros-facturas-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Registra y consulta facturas por sucursal.</p>
+          </div>
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
+        </Link>
         <section aria-labelledby="registros-modulos" className="rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] sm:p-6">
           <h2 id="registros-modulos" className="text-base font-bold">Módulos en preparación</h2>
           <p className="mb-4 mt-1 text-sm text-[var(--text-2)]">Los formularios y el historial se habilitarán por etapas.</p>

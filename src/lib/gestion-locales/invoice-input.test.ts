@@ -62,6 +62,12 @@ test('requiere fecha de emisión para imputar el mes financiero', () => {
   });
 });
 
+test('informa campos demasiado largos antes de intentar el guardado', () => {
+  expect(validateInvoiceInput({ ...invoice, proveedor: 'A'.repeat(241), numeroFactura: '1'.repeat(101) })).toMatchObject({
+    ok: false, errors: { proveedor: expect.any(String), numeroFactura: expect.any(String) },
+  });
+});
+
 test('rechaza folios numéricos en vez de convertirlos y perder ceros iniciales', () => {
   expect(validateInvoiceInput({ ...invoice, numeroFactura: 872 })).toMatchObject({
     ok: false,

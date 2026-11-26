@@ -43,5 +43,6 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Validar los campos y el importe original de las facturas en el servidor.
 - [x] Emitir y verificar localmente el token de acceso del módulo a partir de la sesión firmada.
 - [x] Crear la rama Supabase `gestion-locales-staging` sin copiar datos productivos y verificar el token técnico en su Data API.
-- [ ] Implementar Facturas y comprobar permisos por sucursal en el servidor y en la base de datos.
+- [x] Implementar creación, consulta y trazabilidad de Facturas en staging. [Plan y verificación de Facturas](superpowers/plans/2026-11-26-gestion-locales-facturas.md)
+- [ ] Definir y probar correcciones y anulaciones de Facturas con reglas por período.
 - [ ] Implementar Traspasos Financieros, Cierre de Caja, Merma e Historial.

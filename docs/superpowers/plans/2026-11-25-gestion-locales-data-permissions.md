@@ -14,8 +14,8 @@ La primera etapa valida el alcance por sucursal de [Gestión de Locales](../../g
 - [x] Preparar la validación de entrada de Facturas en `src/lib/gestion-locales/invoice-input.ts`. Validar ambas fechas, tipo, emisor y monto entero positivo en CLP, derivar el mes de la fecha de emisión y preservar los folios como texto.
 - [x] Firmar en el servidor un JWT de alcance limitado usando la sesión existente. Comprobar firma ES256, emisor del proyecto, audiencia autenticada y vencimiento máximo de un minuto, acotado al vencimiento de la sesión.
 - [x] Verificar en la rama Supabase `gestion-locales-staging` que su Data API acepta un JWT técnico de corta duración con una clave asimétrica exclusiva del entorno. Probar tokens válidos, vencidos y con firma incorrecta, usando una clave publicable y `role: authenticated`.
-- [ ] Implementar la tabla y el historial de Facturas con migraciones revisables. Conservar monto completo, controles de duplicidad, identidad de la sesión y reglas de sucursal.
-- [ ] Añadir API y pantalla de Facturas con la skill corporativa de La Oca. Probar el flujo como administrador y al menos dos locales con registros ficticios.
+- [x] Implementar la tabla y la auditoría de creación de Facturas. Conservar monto completo, controles de duplicidad, identidad de la sesión y reglas de sucursal.
+- [x] Añadir API y pantalla de Facturas con la skill corporativa de La Oca. Probar el flujo como administrador y dos locales con registros ficticios. [Plan de Facturas](2026-11-26-gestion-locales-facturas.md)
 
 La rama persistente `gestion-locales-staging` tiene la referencia `mjvauumikbzgensszcuj` y se creó sin datos de producción. Supabase informó `ACTIVE_HEALTHY` para el proyecto de la rama y `MIGRATIONS_FAILED` para la importación automática de migraciones heredadas. El catálogo público estaba vacío antes de crear la tabla ficticia. La rama se usa para probar Gestión de Locales. Queda pendiente evaluar la importación del esquema heredado antes de una prueba integrada con el resto del sistema.
 

@@ -1,4 +1,4 @@
-type InvoiceDraft = {
+export type InvoiceDraft = {
   fecha: string;
   tipo: 'INGRESO' | 'GASTO';
   proveedor: string;
@@ -15,6 +15,9 @@ type InvoiceDraft = {
 type OptionalTextField = 'subtipo' | 'numeroCheque' | 'medioPago' | 'informacionPago' | 'numeroFactura';
 type InvoiceErrors = Partial<Record<Exclude<keyof InvoiceDraft, 'mes'> | 'formulario', string>>;
 type InvoiceResult = { ok: true; invoice: InvoiceDraft } | { ok: false; errors: InvoiceErrors };
+export const INVOICE_TEXT_LIMITS = {
+  proveedor: 240, subtipo: 80, numeroCheque: 100, medioPago: 120, informacionPago: 1000, numeroFactura: 100,
+} as const;
 
 function isCalendarDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
@@ -40,15 +43,23 @@ export function validateInvoiceInput(input: unknown): InvoiceResult {
   if (!fecha) errors.fecha = 'Ingresa una fecha válida.';
   if (!fechaEmision) errors.fechaEmision = 'Ingresa una fecha de emisión válida.';
   if (!proveedor) errors.proveedor = 'Ingresa el proveedor o emisor.';
+  else if ([...proveedor].length > INVOICE_TEXT_LIMITS.proveedor) {
+    errors.proveedor = `Usa hasta ${INVOICE_TEXT_LIMITS.proveedor} caracteres.`;
+  }
   if (tipo !== 'INGRESO' && tipo !== 'GASTO') errors.tipo = 'Elige ingreso o gasto.';
   if (!hasValidAmount) errors.totalFactura = 'Ingresa el monto completo en pesos, sin decimales.';
 
   function optionalText(key: OptionalTextField) {
     const value = fields[key];
     if (value === undefined || value === null) return null;
-    if (typeof value === 'string') return value.trim() || null;
-    errors[key] = 'Ingresa el dato como texto.';
-    return null;
+    if (typeof value !== 'string') {
+      errors[key] = 'Ingresa el dato como texto.';
+      return null;
+    }
+    const cleaned = value.trim();
+    const limit = INVOICE_TEXT_LIMITS[key];
+    if ([...cleaned].length > limit) errors[key] = `Usa hasta ${limit} caracteres.`;
+    return cleaned || null;
   }
 
   const optional = {

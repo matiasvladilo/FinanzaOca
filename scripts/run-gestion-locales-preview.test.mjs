@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { buildIsolatedEnv } from './run-gestion-locales-isolated.mjs';
+import { buildPreviewEnvironment, forwardInvoiceRequest } from './run-gestion-locales-preview.mjs';
+
+const stagingEndpoint = 'https://mjvauumikbzgensszcuj.supabase.co/rest/v1/gestion_locales_facturas';
+const authorization = 'Bearer dGVzdA.dGVzdA.dGVzdA';
+const apikey = 'sb_publishable_invoices_test_only';
+const localConfig = {
+  GESTION_LOCALES_ENV: 'local-isolated',
+  SESSION_SECRET: 'local-only-test-session-secret-123',
+  PORT: '3100',
+};
+
+function request({ method = 'GET', url = '/facturas', headers = {}, chunks = [] } = {}) {
+  const body = Readable.from(chunks.map((chunk) => Buffer.from(chunk)));
+  return Object.assign(body, {
+    method,
+    url,
+    headersDistinct: {
+      host: ['127.0.0.1:3191'],
+      authorization: [authorization],
+      apikey: [apikey],
+      ...headers,
+    },
+  });
+}
+
+function unexpectedFetch() {
+  assert.fail('Invalid input reached the upstream request');
+}
+
+test('forwards GET only to the staging invoices table, preserving the raw query and approved headers', async () => {
+  const search = '?select=*&order=fecha_emision.desc&folio=eq.%2301&limit=10';
+  let upstreamRequest;
+  const response = await forwardInvoiceRequest(request({
+    url: '/facturas' + search,
+    headers: { cookie: ['unused=private'], prefer: ['return=representation'], 'x-forwarded-host': ['other.invalid'] },
+  }), {
+    fetchImpl: async (url, options) => {
+      upstreamRequest = { url: String(url), ...options };
+      return Response.json([{ id: 'factura-1' }], {
+        headers: { 'set-cookie': 'unused=private', 'access-control-allow-origin': '*' },
+      });
+    },
+  });
+
+  assert.equal(upstreamRequest.url, stagingEndpoint + search);
+  assert.equal(upstreamRequest.method, 'GET');
+  assert.equal(upstreamRequest.redirect, 'error');
+  assert.ok(upstreamRequest.signal instanceof AbortSignal);
+  assert.deepEqual(Object.fromEntries(new Headers(upstreamRequest.headers)), { apikey, authorization });
+  assert.equal(upstreamRequest.body, undefined);
+  assert.deepEqual(await response.json(), [{ id: 'factura-1' }]);
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+});
+
+test('forwards POST as JSON with return=representation', async () => {
+  const body = '{"folio":"001","monto":100}';
+  let upstreamRequest;
+  const response = await forwardInvoiceRequest(request({
+    method: 'POST',
+    headers: {
+      'content-type': ['application/json; charset=utf-8'],
+      prefer: ['return=minimal,count=exact'],
+    },
+    chunks: [body.slice(0, 11), body.slice(11)],
+  }), {
+    fetchImpl: async (url, options) => {
+      upstreamRequest = { url: String(url), ...options };
+      return Response.json([{ folio: '001' }], { status: 201 });
+    },
+  });
+
+  assert.equal(upstreamRequest.url, stagingEndpoint);
+  assert.equal(upstreamRequest.method, 'POST');
+  assert.deepEqual(Object.fromEntries(new Headers(upstreamRequest.headers)), {
+    apikey,
+    authorization,
+    'content-type': 'application/json',
+    prefer: 'return=representation',
+  });
+  assert.equal(upstreamRequest.body.toString(), body);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), [{ folio: '001' }]);
+});
+
+for (const [label, options, status] of [
+  ['alternate host', { headers: { host: ['localhost:3191'] } }, 400],
+  ['duplicate host', { headers: { host: ['127.0.0.1:3191', 'example.invalid'] } }, 400],
+  ['absolute request target', { url: 'http://127.0.0.1:3191/facturas' }, 404],
+  ['alternate path', { url: '/rest/v1/gestion_locales_facturas' }, 404],
+  ['normalized path', { url: '/other/../facturas' }, 404],
+  ['encoded path', { url: '/%66acturas' }, 404],
+  ['fragment in URL', { url: '/facturas?select=*#example' }, 404],
+  ['OPTIONS preflight', { method: 'OPTIONS' }, 405],
+  ['DELETE', { method: 'DELETE' }, 405],
+  ['duplicate authorization', { headers: { authorization: [authorization, authorization] } }, 401],
+  ['non-JWT authorization', { headers: { authorization: ['Bearer plain-test-key'] } }, 401],
+  ['secret API key', { headers: { apikey: ['sb_secret_invoices_test_only'] } }, 401],
+  ['legacy JWT API key', { headers: { apikey: ['dGVzdA.dGVzdA.dGVzdA'] } }, 401],
+  ['GET with a body', { headers: { 'content-length': ['2'] }, chunks: ['{}'] }, 400],
+  ['POST content type other than JSON', { method: 'POST', headers: { 'content-type': ['text/plain'] } }, 415],
+  ['POST with invalid JSON', {
+    method: 'POST', headers: { 'content-type': ['application/json'] }, chunks: ['{'],
+  }, 400],
+  ['POST body above the declared limit', {
+    method: 'POST', headers: { 'content-type': ['application/json'], 'content-length': ['24577'] },
+  }, 413],
+  ['streamed POST body above the limit', {
+    method: 'POST', headers: { 'content-type': ['application/json'] }, chunks: ['x'.repeat(24000), 'x'.repeat(577)],
+  }, 413],
+]) {
+  test(`does not forward ${label}`, async () => {
+    let upstreamCalled = false;
+    const response = await forwardInvoiceRequest(request(options), {
+      fetchImpl: () => {
+        upstreamCalled = true;
+        return unexpectedFetch();
+      },
+    });
+    assert.equal(upstreamCalled, false);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('access-control-allow-origin'), null);
+  });
+}
+
+test('drops redirect responses from the upstream', async () => {
+  const response = await forwardInvoiceRequest(request(), {
+    fetchImpl: async () => Response.redirect('https://example.invalid/outside-staging'),
+  });
+
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get('location'), null);
+  assert.doesNotMatch(await response.text(), /example\.invalid/);
+});
+
+test('preserves the duplicate-invoice code without upstream error details', async () => {
+  const response = await forwardInvoiceRequest(request(), {
+    fetchImpl: async () => Response.json({
+      code: '23505',
+      message: 'private-upstream-error',
+      details: 'another-private-detail',
+    }, { status: 409 }),
+  });
+
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { code: '23505' });
+});
+
+test('redacts upstream authentication errors', async () => {
+  const response = await forwardInvoiceRequest(request(), {
+    fetchImpl: async () => Response.json({ message: apikey }, { status: 401 }),
+  });
+
+  assert.equal(response.status, 401);
+  assert.doesNotMatch(await response.text(), new RegExp(apikey));
+});
+
+test('redacts upstream transport failures', async () => {
+  const response = await forwardInvoiceRequest(request(), {
+    fetchImpl: async () => { throw new Error(authorization); },
+  });
+
+  assert.equal(response.status, 502);
+  assert.doesNotMatch(await response.text(), /Bearer/);
+});
+
+test('combines the upstream timeout with the local request signal', async () => {
+  const controller = new AbortController();
+  const pending = forwardInvoiceRequest(request(), {
+    signal: controller.signal,
+    fetchImpl: async (url, { signal }) => {
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      assert.equal(signal.aborted, true);
+      throw signal.reason;
+    },
+  });
+  controller.abort();
+
+  assert.equal((await pending).status, 504);
+});
+
+test('adds the relay marker to the Next environment only', () => {
+  const inheritedEnv = buildIsolatedEnv({ PATH: '/custom/bin' }, localConfig);
+  const nextEnv = buildPreviewEnvironment(inheritedEnv, localConfig);
+
+  assert.equal(nextEnv.GESTION_LOCALES_STAGING_RELAY, '1');
+  assert.equal(nextEnv.PATH, '/usr/local/bin:/usr/bin:/bin');
+  assert.equal(inheritedEnv.GESTION_LOCALES_STAGING_RELAY, undefined);
+});
+
+test('refuses a missing isolation marker, mismatched workspace config, or extra inherited setting', () => {
+  const inheritedEnv = buildIsolatedEnv({}, localConfig);
+
+  assert.throws(() => buildPreviewEnvironment({}, localConfig), /local-isolated/);
+  assert.throws(() => buildPreviewEnvironment({ ...inheritedEnv, PORT: '3101' }, localConfig), /workspace config/i);
+  assert.throws(() => buildPreviewEnvironment({ ...inheritedEnv, NEXT_PUBLIC_SUPABASE_URL: 'test-private' }, localConfig),
+    /Unexpected isolated environment key/);
+});
+
+test('accepts macOS automatic text encoding without forwarding it explicitly', () => {
+  const inheritedEnv = { ...buildIsolatedEnv({}, localConfig), __CF_USER_TEXT_ENCODING: '0x1F5:0:0' };
+  assert.equal(buildPreviewEnvironment(inheritedEnv, localConfig).__CF_USER_TEXT_ENCODING, undefined);
+});
+
+test('CLI rejects arbitrary arguments before starting a listener', () => {
+  const previewPath = fileURLToPath(new URL('./run-gestion-locales-preview.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [previewPath, '--arbitrary-command'], { encoding: 'utf8' });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /takes no arguments/);
+  assert.doesNotMatch(result.stderr, /arbitrary-command/);
+});
