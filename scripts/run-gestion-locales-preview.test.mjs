@@ -162,6 +162,50 @@ test('redacts upstream authentication errors', async () => {
   assert.doesNotMatch(await response.text(), new RegExp(apikey));
 });
 
+test('limits history, period reads and lifecycle actions to fixed staging endpoints', async () => {
+  for (const [method, url, endpoint] of [
+    ['GET', '/facturas/historial?limit=100', '/rest/v1/gestion_locales_factura_events?limit=100'],
+    ['GET', '/facturas/periodos', '/rest/v1/gestion_locales_periodos'],
+    ['POST', '/facturas/accion', '/rest/v1/rpc/gestion_locales_factura_accion'],
+    ['POST', '/facturas/periodo', '/rest/v1/rpc/gestion_locales_periodo_cambiar'],
+  ]) {
+    const fetchImpl = async (target, options) => {
+      assert.equal(target, 'https://mjvauumikbzgensszcuj.supabase.co' + endpoint);
+      assert.equal(options.method, method);
+      return method === 'POST' ? new Response(null, { status: 204 }) : Response.json([]);
+    };
+    const response = await forwardInvoiceRequest(request({
+      method, url, headers: { 'content-type': ['application/json'] }, chunks: method === 'POST' ? ['{}'] : [],
+    }), { fetchImpl });
+    assert.equal(response.status, method === 'POST' ? 204 : 200);
+  }
+  for (const [method, url, status] of [
+    ['POST', '/facturas/historial', 405],
+    ['GET', '/facturas/accion', 405],
+    ['POST', '/facturas/accion?select=*', 404],
+    ['GET', '/facturas/../periodos', 404],
+  ]) {
+    assert.equal((await forwardInvoiceRequest(request({ method, url }), { fetchImpl: unexpectedFetch })).status, status);
+  }
+});
+
+test('maps only recognized business conflicts without disclosing the upstream message', async () => {
+  for (const [status, code, message, expected] of [
+    [400, 'P0001', 'stale', { code: 'stale' }],
+    [400, 'P0001', 'invalid_state', { code: 'invalid_state' }],
+    [400, 'P0001', 'a private detail', { error: 'staging_request_failed' }],
+    [500, 'P0002', 'not_found', { code: 'P0002' }],
+    [500, 'P0003', 'period_closed', { code: 'P0003' }],
+    [500, 'P0003', 'unrelated private error', { error: 'staging_request_failed' }],
+    [400, '22023', 'private', { code: '22023' }],
+  ]) {
+    const response = await forwardInvoiceRequest(request(), {
+      fetchImpl: async () => Response.json({ code, message, hint: 'never forwarded' }, { status }),
+    });
+    assert.deepEqual(await response.json(), expected);
+  }
+});
+
 test('redacts upstream transport failures', async () => {
   const response = await forwardInvoiceRequest(request(), {
     fetchImpl: async () => { throw new Error(authorization); },

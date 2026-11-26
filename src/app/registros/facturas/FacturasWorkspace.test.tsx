@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -16,6 +16,8 @@ const invoice: InvoiceRecord = {
   totalFactura: 15000,
   mes: 11,
   estado: 'registrada',
+  solicitud: null,
+  revision: 1,
   subtipo: 'Factura',
   numeroCheque: null,
   medioPago: null,
@@ -27,11 +29,16 @@ const invoice: InvoiceRecord = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mockedApi(onGet?: (url: string) => Promise<Response>, onPost?: (options: RequestInit) => Promise<Response>) {
+function mockedApi(
+  onGet?: (url: string) => Promise<Response>,
+  onPost?: (options: RequestInit) => Promise<Response>,
+  onPatch?: (options: RequestInit) => Promise<Response>,
+) {
   const fetchMock = vi.fn((url: string, options?: RequestInit) => {
     if (options?.method === 'POST') {
       return onPost?.(options) ?? Promise.resolve(Response.json({ factura: invoice }, { status: 201 }));
     }
+    if (options?.method === 'PATCH') return onPatch?.(options) ?? Promise.resolve(Response.json({ ok: true }));
     return onGet?.(url) ?? Promise.resolve(Response.json({ facturas: [] }));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -76,6 +83,119 @@ test('registra y actualiza el historial para la sucursal asignada', async () => 
   expect(body).not.toHaveProperty('sucursal');
   expect(body).not.toHaveProperty('creadoPor');
   expect(fetchMock.mock.calls.filter(([, options]) => options?.method !== 'POST').map(([url]) => url)).toEqual([endpoint, endpoint]);
+});
+
+function lifecycleApi(onPatch?: (options: RequestInit) => Promise<Response>) {
+  return mockedApi(async (url) => {
+    if (url.includes('factura=')) return Response.json({ eventos: [{
+      id: 'created-event', tipo: 'created', actor: 'local-prueba', creadoEn: invoice.creadoEn,
+      motivo: null, anterior: null, actual: invoice, autorizacionPeriodo: false,
+    }] });
+    if (url.includes('periodos=')) return Response.json({ periodos: [] });
+    return Response.json({ facturas: [invoice] });
+  }, undefined, onPatch);
+}
+
+async function openInvoice(user: ReturnType<typeof userEvent.setup>) {
+  const [details] = await screen.findAllByRole('button', { name: 'Ver factura de Proveedor ficticio' });
+  await user.click(details);
+  await screen.findByText('Factura registrada');
+}
+
+test('el local solicita anulación y la gestión conserva el motivo y la revisión', async () => {
+  const fetchMock = lifecycleApi();
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+  await openInvoice(user);
+  expect(screen.queryByRole('button', { name: 'Anular factura' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Solicitar anulación' }));
+  await user.type(screen.getByLabelText('Motivo'), 'Factura duplicada');
+  await user.click(screen.getByRole('button', { name: 'Enviar solicitud' }));
+  expect(await screen.findByText('Solicitud enviada.')).toBeInTheDocument();
+  const call = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+    facturaId: invoice.id, sucursal: 'bilbao', revision: 1, accion: 'solicitar_anulacion', motivo: 'Factura duplicada',
+  });
+});
+
+test('el administrador corrige datos y confirma explícitamente si el período está cerrado', async () => {
+  const fetchMock = lifecycleApi(vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 'period_closed', message: 'Período cerrado.' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ok: true })));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'admin' }} />);
+  await openInvoice(user);
+  await user.click(screen.getByRole('button', { name: 'Corregir factura' }));
+  const detail = screen.getByRole('region', { name: 'Detalle de factura' });
+  const total = within(detail).getByLabelText('Total factura (CLP)');
+  expect(total).toHaveValue(15000);
+  await user.clear(total);
+  await user.type(total, '30000');
+  await user.type(within(detail).getByLabelText('Motivo'), 'Importe cotejado');
+  await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
+  const override = await screen.findByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' });
+  await user.click(override);
+  await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
+  expect(await screen.findByText('Corrección guardada.')).toBeInTheDocument();
+  const posts = fetchMock.mock.calls.filter(([, options]) => options?.method === 'PATCH')
+    .map(([, options]) => JSON.parse(String(options?.body)));
+  expect(posts).toHaveLength(2);
+  expect(posts[0]).toMatchObject({ autorizarPeriodo: false, cambios: { totalFactura: 30000, numeroFactura: '0008' } });
+  expect(posts[1]).toMatchObject({ autorizarPeriodo: true, cambios: { totalFactura: 30000 } });
+});
+
+test('el administrador cierra un mes con motivo desde Facturas', async () => {
+  const fetchMock = lifecycleApi();
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'admin' }} />);
+  await user.click(screen.getByRole('button', { name: 'Gestionar períodos' }));
+  const panel = await screen.findByRole('region', { name: 'Períodos de Facturas' });
+  await waitFor(() => expect(within(panel).getByLabelText('Motivo')).toBeEnabled());
+  await user.type(within(panel).getByLabelText('Motivo'), 'Cuadre mensual');
+  await user.click(within(panel).getByRole('button', { name: 'Cerrar período' }));
+  const call = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+    periodo: expect.stringMatching(/^\d{4}-\d{2}-01$/), cerrado: true, motivo: 'Cuadre mensual',
+  });
+});
+
+test('el filtro de solicitudes permite llegar a facturas de páginas anteriores', async () => {
+  const fetchMock = mockedApi(async (url) => {
+    const query = new URL(url, 'http://127.0.0.1').searchParams;
+    if (!query.has('pendientes')) return Response.json({ facturas: [invoice] });
+    if (query.get('pagina') === '2') {
+      return Response.json({ facturas: [{ ...invoice, proveedor: 'Proveedor antiguo', solicitud: 'correccion' }] });
+    }
+    return Response.json({ facturas: [{ ...invoice, solicitud: 'anulacion' }], hayMas: true });
+  });
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'admin' }} />);
+  await user.click(screen.getByRole('checkbox', { name: 'Solo solicitudes pendientes' }));
+  await user.click(await screen.findByRole('button', { name: 'Siguiente' }));
+  expect((await screen.findAllByText('Proveedor antiguo')).length).toBeGreaterThan(0);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('pendientes=1') && url.includes('pagina=2'))).toBe(true);
+});
+
+test('cambiar la emisión retira la autorización concedida para un mes distinto', async () => {
+  const fetchMock = lifecycleApi(vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 'period_closed', message: 'Período cerrado.' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ok: true })));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'admin' }} />);
+  await openInvoice(user);
+  await user.click(screen.getByRole('button', { name: 'Corregir factura' }));
+  const detail = screen.getByRole('region', { name: 'Detalle de factura' });
+  await user.type(within(detail).getByLabelText('Motivo'), 'Revisar la emisión');
+  await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' }));
+  fireEvent.change(within(detail).getByLabelText('Fecha de emisión'), { target: { value: '2026-12-24' } });
+  expect(screen.queryByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' })).not.toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
+  expect(await screen.findByText('Corrección guardada.')).toBeInTheDocument();
+  const posts = fetchMock.mock.calls.filter(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(posts[1]?.[1]?.body))).toMatchObject({
+    autorizarPeriodo: false, cambios: { fechaEmision: '2026-12-24' },
+  });
 });
 
 test('señala los campos obligatorios y no envía una factura incompleta', async () => {

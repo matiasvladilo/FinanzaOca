@@ -25,7 +25,7 @@ Desde el worktree aislado, usar el lanzador de staging. Requiere el archivo priv
   /usr/local/bin/node scripts/run-gestion-locales-preview.mjs
 ```
 
-Abrir `http://127.0.0.1:3100/registros/facturas`. Next mantiene bloqueada la salida salvo el puente local en `127.0.0.1:3191`. Ese proceso únicamente reenvía lecturas y creaciones de Facturas a la ruta fijada de `gestion-locales-staging`. El lanzador original sigue disponible para la vista sin salida de red.
+Abrir `http://127.0.0.1:3100/registros/facturas`. Next mantiene bloqueada la salida salvo el puente local en `127.0.0.1:3191`. Ese proceso reenvía el listado, la creación, el historial, los períodos y las transiciones de Facturas a rutas fijas de `gestion-locales-staging`. El lanzador original sigue disponible para la vista sin salida de red.
 
 ## Evidencia
 

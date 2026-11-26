@@ -10,3 +10,5 @@ export const errorClass = 'flex items-start gap-2.5 rounded-xl border border-[va
 export function branchLabel(branch: RecordsBranch) {
   return RECORDS_BRANCHES.find(({ id }) => id === branch)?.label ?? branch;
 }
+export const secondaryButton = 'min-h-11 cursor-pointer rounded-xl border border-[var(--border-2)] px-3.5 py-2 text-[13px] font-semibold text-[var(--brand-navy)] hover:bg-[var(--hover)] disabled:cursor-not-allowed disabled:opacity-60 ' + focusClass;
+export const primaryButton = 'min-h-11 cursor-pointer rounded-xl bg-[var(--brand-navy)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[var(--brand-navy-dark)] disabled:cursor-not-allowed disabled:opacity-60 ' + focusClass;

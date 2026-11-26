@@ -14,6 +14,14 @@ export const RECORDS_BRANCHES = [
 
 export type RecordsBranch = (typeof RECORDS_BRANCHES)[number]['id'];
 
+export const INVOICE_REQUEST_ACTIONS = ['solicitar_correccion', 'solicitar_anulacion'] as const;
+export const INVOICE_ADMIN_ACTIONS = ['corregir', 'anular', 'restaurar', 'rechazar'] as const;
+export const MAX_INVOICE_REASON = 500;
+export const INVOICE_PAGE_SIZE = 50;
+export const INVOICE_EVENT_PAGE_SIZE = 100;
+
+export type InvoiceAction = (typeof INVOICE_REQUEST_ACTIONS)[number] | (typeof INVOICE_ADMIN_ACTIONS)[number];
+
 export type InvoiceRecord = {
   id: string;
   sucursal: RecordsBranch;
@@ -23,7 +31,9 @@ export type InvoiceRecord = {
   proveedor: string;
   totalFactura: number;
   mes: number;
-  estado: 'registrada';
+  estado: 'registrada' | 'anulada';
+  solicitud: 'correccion' | 'anulacion' | null;
+  revision: number;
   subtipo: typeof INVOICE_SUBTYPE;
   numeroCheque: string | null;
   medioPago: InvoicePaymentMethod | null;
@@ -31,4 +41,26 @@ export type InvoiceRecord = {
   numeroFactura: string | null;
   creadoPor: string;
   creadoEn: string;
+};
+
+export type InvoiceSnapshot = Omit<InvoiceRecord, 'id' | 'sucursal' | 'creadoPor' | 'creadoEn' | 'subtipo'> & {
+  subtipo: InvoiceRecord['subtipo'] | null;
+};
+
+export type InvoiceEvent = {
+  id: string;
+  tipo: 'created' | InvoiceAction;
+  motivo: string | null;
+  actor: string;
+  creadoEn: string;
+  anterior: InvoiceSnapshot | null;
+  actual: InvoiceSnapshot;
+  autorizacionPeriodo: boolean;
+};
+
+export type InvoicePeriod = {
+  periodo: string;
+  cerrado: boolean;
+  actualizadoEn: string;
+  actualizadoPor: string;
 };

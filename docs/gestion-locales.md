@@ -288,6 +288,15 @@ Reglas:
 - Debe existir trazabilidad y vínculo con los traspasos financieros.
 - El usuario local solo opera sobre facturas de su sucursal, validado en servidor y base de datos.
 
+### 8.1 Correcciones, anulaciones y períodos
+
+- El usuario de local puede solicitar una corrección o anulación en su sucursal, con un motivo obligatorio. Cada factura puede tener una solicitud pendiente.
+- El administrador puede corregir, anular y restaurar facturas. Ante una solicitud, puede efectuar la acción solicitada o rechazarla, siempre con motivo.
+- Una factura anulada conserva el folio y el historial. Su restauración queda registrada como un movimiento nuevo.
+- Los períodos son meses calendario de emisión y empiezan abiertos. El administrador los cierra o reabre con motivo y auditoría.
+- La corrección valida tanto el período original como el de la nueva fecha de emisión. Corregir, anular o restaurar en un período cerrado requiere autorización explícita del administrador y deja constancia en el historial. Para crear una factura nueva en un mes cerrado se debe reabrir el período.
+- Desde el listado se abre el detalle con el actor, la fecha, el motivo y los valores anteriores y nuevos de cada cambio. Hay paginación y un filtro de solicitudes pendientes. Las revisiones impiden sobrescribir una factura que cambió desde que se abrió.
+
 ## 9. Traspasos financieros
 
 Los traspasos son exclusivamente financieros. No representan movimientos bancarios, deudas, cuentas por cobrar, cuentas por pagar ni control de inventario. Solo registran montos monetarios.

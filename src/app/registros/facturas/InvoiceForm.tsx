@@ -1,52 +1,12 @@
-import { AlertCircle, CheckCircle2, ChevronDown, FilePlus2, LoaderCircle, Save } from 'lucide-react';
-import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import {
-  INVOICE_API_PATH, INVOICE_PAYMENT_METHODS, RECORDS_BRANCHES, type InvoiceRecord,
-} from '@/lib/gestion-locales/invoice-contract';
-import { INVOICE_TEXT_LIMITS, validateInvoiceInput } from '@/lib/gestion-locales/invoice-input';
-import { branchLabel, controlClass, errorClass, focusClass, panelClass, type InvoiceScope } from './invoice-ui';
+import { AlertCircle, CheckCircle2, FilePlus2, LoaderCircle, Save } from 'lucide-react';
+import React, { useEffect, useRef, useState, type FormEvent } from 'react';
+import { INVOICE_API_PATH, RECORDS_BRANCHES, type InvoiceRecord } from '@/lib/gestion-locales/invoice-contract';
+import { validateInvoiceInput } from '@/lib/gestion-locales/invoice-input';
+import { Field, InvoiceFields, type FieldErrors } from './InvoiceFields';
+import { branchLabel, errorClass, focusClass, panelClass, type InvoiceScope } from './invoice-ui';
 
-type FieldErrors = Partial<Record<string, string>>;
 type Feedback = { kind: 'error'; message: string; errors?: FieldErrors } | { kind: 'success'; message: string };
 type InvoiceResponse = { factura?: InvoiceRecord; message?: string; errors?: FieldErrors; code?: string };
-
-type FieldProps = {
-  name: string;
-  label: string;
-  errors?: FieldErrors;
-  className?: string;
-  required?: boolean;
-  maxLength?: number;
-  children?: React.ReactNode;
-  selection?: { value: string; onChange: React.ChangeEventHandler<HTMLSelectElement> };
-  type?: 'text' | 'date' | 'number';
-};
-
-function Field({ name, label, errors, className = '', required, maxLength, children, selection, type = 'text' }: FieldProps) {
-  const id = useId();
-  const error = errors?.[name];
-  const props = {
-    id,
-    name,
-    required,
-    className: controlClass,
-    'aria-invalid': error ? true : undefined,
-    'aria-describedby': error ? `${id}-error` : undefined,
-  };
-
-  return (
-    <div className={`min-w-0 ${className}`}>
-      <div className="mb-1.5 text-[13px] font-semibold">
-        <label htmlFor={id}>{label}</label>
-        {required && <span aria-hidden="true" className="ml-1 text-[var(--text-2)]">*</span>}
-      </div>
-      {children ? <select {...props} {...(selection ?? { defaultValue: '' })}>{children}</select> : (
-        <input {...props} type={type} maxLength={maxLength} {...(type === 'number' ? { min: 1, step: 1, inputMode: 'numeric' } : {})} />
-      )}
-      {error && <p id={`${id}-error`} className="mt-1 text-[13px] text-[var(--risk-text)]">{error}</p>}
-    </div>
-  );
-}
 
 export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceScope; refreshHistory: () => void }) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -140,45 +100,17 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
       <form ref={formRef} onChange={handleChange} onSubmit={handleSubmit} noValidate className="px-4 py-4 sm:px-5 sm:py-5">
         <p className="mb-3 text-[13px] text-[var(--text-2)]">* Campos obligatorios</p>
         <fieldset disabled={saving} className="min-w-0 space-y-4">
-          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-            {scope.role === 'admin' && (
+          <InvoiceFields
+            errors={errors}
+            paymentMethod={paymentMethod}
+            setPaymentMethod={setPaymentMethod}
+            branchField={scope.role === 'admin' ? (
               <Field name="sucursal" label="Sucursal" errors={errors} required>
                 <option value="" disabled>Elige una sucursal</option>
                 {RECORDS_BRANCHES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
               </Field>
-            )}
-            <Field name="fecha" label="Fecha del registro" type="date" errors={errors} required />
-            <Field name="fechaEmision" label="Fecha de emisión" type="date" errors={errors} required />
-            <Field name="tipo" label="Tipo" errors={errors} required>
-              <option value="" disabled>Elige un tipo</option>
-              <option value="GASTO">Gasto</option>
-              <option value="INGRESO">Ingreso</option>
-            </Field>
-            <Field name="proveedor" label="Proveedor o emisor" errors={errors} maxLength={INVOICE_TEXT_LIMITS.proveedor} required className={scope.role === 'admin' ? 'xl:col-span-2' : ''} />
-            <Field name="totalFactura" label="Total factura (CLP)" type="number" errors={errors} required />
-            <Field name="numeroFactura" label="Número de factura" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroFactura} />
-            <Field
-              name="medioPago"
-              label="Medio de pago"
-              errors={errors}
-              selection={{ value: paymentMethod, onChange: (event) => setPaymentMethod(event.target.value) }}
-            >
-              <option value="">Sin definir</option>
-              {INVOICE_PAYMENT_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
-            </Field>
-            {paymentMethod === 'Cheque' && (
-              <Field name="numeroCheque" label="Número de cheque" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroCheque} required />
-            )}
-          </div>
-          <details className="group rounded-xl border border-[var(--border-2)]">
-            <summary className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 text-[13px] font-semibold text-[var(--brand-navy)] [&::-webkit-details-marker]:hidden ${focusClass}`}>
-              Información adicional (opcional)
-              <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
-            </summary>
-            <div className="border-t border-[var(--border-2)] p-3">
-              <Field name="informacionPago" label="Información de pago" errors={errors} maxLength={INVOICE_TEXT_LIMITS.informacionPago} />
-            </div>
-          </details>
+            ) : undefined}
+          />
         </fieldset>
         <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
