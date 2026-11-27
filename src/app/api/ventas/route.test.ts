@@ -37,7 +37,7 @@ describe('agregarGastos', () => {
       factura({ monto: 500, tipo: 'INGRESO' }),
     ];
     const r = agregarGastos(gastos, 2, 2026);
-    expect(r.kpi.totalGastos).toBe(1500); // GASTO+INGRESO, ver comentario en route.ts
+    expect(r.kpi.totalGastos).toBe(1500); // GASTO+INGRESO: ver agregarGastos en handler.ts
     expect(r.kpi.totalIngresos).toBe(500);
     expect(r.kpi.totalTransacciones).toBe(2);
   });
@@ -115,17 +115,20 @@ test('el tablero recibe gastos ajustados diarios y mensuales y conserva facturas
   expect(res.status).toBe(200);
   const data = await res.json();
   expect(data.gastosPorMes['2026-08']).toBe(370000);
-  expect(data.gastosPorMes['2026-09']).toBe(1300000);
-  expect(data.gastosPorMesSucursal['La Reina']['2026-09']).toBe(600000);
+  // La factura de tipo INGRESO (10.000, La Reina) suma como gasto igual que
+  // cualquier otra: toda factura es un gasto y el lado inverso se representa
+  // con un traspaso. Una fila equivalente de la planilla ya se contaba así.
+  expect(data.gastosPorMes['2026-09']).toBe(1310000);
+  expect(data.gastosPorMesSucursal['La Reina']['2026-09']).toBe(610000);
   expect(data.finDeMes.gastosPorMesSucursal.Bilbao['2026-09']).toBe(700000);
   expect(data.kpi.totalIngresos).toBe(10000);
-  expect(data.porMedioPago.Cheque).toBe(1670000);
+  expect(data.porMedioPago.Cheque).toBe(1680000);
   expect(data.registrosDiariosGastos.filter((row: { origenDatos: string }) => row.origenDatos === 'traspaso'))
     .toMatchObject([{ monto: 400000, proveedor: '' }, { monto: -400000, proveedor: '' }]);
-  expect(data.registrosDiariosGastos.some((row: { monto: number }) => row.monto === 10000)).toBe(false);
+  expect(data.registrosDiariosGastos.some((row: { monto: number }) => row.monto === 10000)).toBe(true);
   expect(data.ultimosRegistros.every((row: { origenDatos: string }) => row.origenDatos !== 'traspaso')).toBe(true);
-  expect(data.kpi.totalGastos).toBe(1670000);
-  expect(data.finDeMes.kpi.totalGastos).toBe(1671000);
+  expect(data.kpi.totalGastos).toBe(1680000);
+  expect(data.finDeMes.kpi.totalGastos).toBe(1681000);
 });
 
 test('la transición restringe la respuesta y la consulta a la sucursal de la sesión', async () => {

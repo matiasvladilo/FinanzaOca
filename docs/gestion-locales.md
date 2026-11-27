@@ -290,6 +290,7 @@ Reglas:
 
 - La factura se ingresa por su monto original completo.
 - Los traspasos no se descuentan manualmente del monto de la factura.
+- Toda factura suma como gasto, cualquiera sea su tipo y su origen. El lado que se parecería a un ingreso se representa con un traspaso financiero, no con una factura de tipo INGRESO. Eximir una sola de las dos fuentes haría que el mismo hecho sumara distinto según de qué lado del corte cayera.
 - El campo `fecha_emision` contiene la **fecha de vencimiento**, es obligatorio y determina el mes financiero: el negocio se mide por caja, así que el gasto se imputa por cobro y no por recepción. El identificador conserva el nombre `fecha_emision` porque replica la columna `FECHA_EMITIDA` de la planilla histórica de Ventas, que ya usaba ese nombre para el vencimiento. En la interfaz se muestra como «Fecha de vencimiento».
 - El campo `fecha` es la **fecha de ingreso**: cuándo llega el producto. No influye en el mes financiero. En la interfaz se muestra como «Fecha de ingreso».
 - Se validan duplicidades de folio por sucursal, tipo y proveedor, normalizando espacios y mayúsculas.

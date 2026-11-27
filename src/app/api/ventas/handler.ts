@@ -152,12 +152,16 @@ export function agregarGastos(
   anioActual: number,
 ): GastosAgregados {
   const ingresos      = gastos.filter(r => r.tipo === 'INGRESO');
-  const financialExpenses = gastos.filter(isFinancialExpense);
-  const totalGastos   = financialExpenses.reduce((s, r) => s + r.monto, 0);
+  // Toda factura es un gasto, venga de la planilla o del módulo: el lado que
+  // se parecería a un ingreso se representa con los traspasos financieros, no
+  // con una factura de tipo INGRESO. Por eso el total no filtra por tipo ni
+  // por origen — eximir una de las dos fuentes haría que el mismo hecho
+  // sumara distinto según de qué lado del corte cayera.
+  const totalGastos   = gastos.reduce((s, r) => s + r.monto, 0);
   const totalIngresos = ingresos.reduce((s, r) => s + r.monto, 0);
 
   const porMes: Record<string, { mes: number; anio: number; ventas: number; gastos: number }> = {};
-  for (const r of financialExpenses) {
+  for (const r of gastos) {
     if (r.anio > anioActual) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!porMes[key]) porMes[key] = { mes: r.mes, anio: r.anio, ventas: 0, gastos: 0 };
@@ -170,14 +174,14 @@ export function agregarGastos(
   for (const [key, v] of Object.entries(porMes)) gastosPorMes[key] = v.gastos;
 
   const porSucursal: Record<string, { ventas: number; gastos: number; transacciones: number }> = {};
-  for (const r of financialExpenses) {
+  for (const r of gastos) {
     if (!porSucursal[r.sucursal]) porSucursal[r.sucursal] = { ventas: 0, gastos: 0, transacciones: 0 };
     porSucursal[r.sucursal].gastos += r.monto;
     if (r.origenDatos !== 'traspaso') porSucursal[r.sucursal].transacciones++;
   }
 
   const gastosPorMesSucursal: Record<string, Record<string, number>> = {};
-  for (const r of financialExpenses) {
+  for (const r of gastos) {
     if (r.anio > anioActual) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!gastosPorMesSucursal[r.sucursal]) gastosPorMesSucursal[r.sucursal] = {};
@@ -186,7 +190,7 @@ export function agregarGastos(
 
   const porProveedor: Record<string, number> = Object.create(null);
   const proveedorNombre: Record<string, string> = Object.create(null);
-  for (const r of financialExpenses) {
+  for (const r of gastos) {
     if (r.origenDatos === 'traspaso') continue;
     const canonico = normalizeProveedorName(r.proveedor);
     const key = canonico.toLowerCase();
@@ -198,7 +202,7 @@ export function agregarGastos(
     .map(([key, monto]) => ({ nombre: proveedorNombre[key], monto }));
 
   const porMedioPago: Record<string, number> = Object.create(null);
-  for (const r of financialExpenses) {
+  for (const r of gastos) {
     if (r.origenDatos === 'traspaso') continue;
     porMedioPago[r.medioPago] = (porMedioPago[r.medioPago] ?? 0) + r.monto;
   }
@@ -217,10 +221,6 @@ export function agregarGastos(
     topProveedores,
     porMedioPago,
   };
-}
-
-function isFinancialExpense(row: RegistroFactura) {
-  return row.origenDatos !== 'supabase' || row.tipo === 'GASTO';
 }
 
 export async function fetchVentasData() {
@@ -297,7 +297,7 @@ function buildVentasData(registros: RegistroFactura[], facturasSinFecha: Factura
   const finDeMes = agregarGastos(gastosCrudo, originalRecords.length, ANIO_ACTUAL);
 
   const registrosDiariosGastos = gastosCrudo
-    .filter(r => r.fecha && isFinancialExpense(r))
+    .filter(r => r.fecha)
     .map(r => ({
       fecha: r.fecha,
       mesKey: `${r.anio}-${String(r.mes).padStart(2, '0')}`,
