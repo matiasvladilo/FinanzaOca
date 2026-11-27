@@ -57,10 +57,11 @@ export interface CierreCajaResponse {
 
 // ── Ventas / Gastos (/api/ventas) ─────────────────────────────────────────────
 
+// Sin ingresos ni margen: /api/ventas solo lee la pestaña "Facturas". Las
+// ventas vienen de los cierres de caja y el margen se calcula donde se las
+// tiene (tablero, Ventas e Informes).
 export interface VentasKPI {
   totalGastos: number;
-  totalIngresos: number;
-  margen: number;
   totalTransacciones: number;
 }
 

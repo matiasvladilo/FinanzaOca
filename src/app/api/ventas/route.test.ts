@@ -31,14 +31,13 @@ function factura(overrides: Partial<RegistroFactura>): RegistroFactura {
 }
 
 describe('agregarGastos', () => {
-  test('suma totalGastos y totalIngresos sobre el array recibido', () => {
+  test('suma totalGastos sobre el array recibido, sea GASTO o INGRESO', () => {
     const gastos = [
       factura({ monto: 1000, tipo: 'GASTO' }),
       factura({ monto: 500, tipo: 'INGRESO' }),
     ];
     const r = agregarGastos(gastos, 2, 2026);
     expect(r.kpi.totalGastos).toBe(1500); // GASTO+INGRESO: ver agregarGastos en handler.ts
-    expect(r.kpi.totalIngresos).toBe(500);
     expect(r.kpi.totalTransacciones).toBe(2);
   });
 
@@ -121,7 +120,6 @@ test('el tablero recibe gastos ajustados diarios y mensuales y conserva facturas
   expect(data.gastosPorMes['2026-09']).toBe(1310000);
   expect(data.gastosPorMesSucursal['La Reina']['2026-09']).toBe(610000);
   expect(data.finDeMes.gastosPorMesSucursal.Bilbao['2026-09']).toBe(700000);
-  expect(data.kpi.totalIngresos).toBe(10000);
   expect(data.porMedioPago.Cheque).toBe(1680000);
   expect(data.registrosDiariosGastos.filter((row: { origenDatos: string }) => row.origenDatos === 'traspaso'))
     .toMatchObject([{ monto: 400000, proveedor: '' }, { monto: -400000, proveedor: '' }]);

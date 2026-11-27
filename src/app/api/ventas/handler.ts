@@ -131,7 +131,7 @@ function parseLocalVentas(nombre: string, rows: string[][]) {
 }
 
 export interface GastosAgregados {
-  kpi: { totalGastos: number; totalIngresos: number; margen: number; totalTransacciones: number };
+  kpi: { totalGastos: number; totalTransacciones: number };
   chartData: { fecha: string; ventas: number; gastos: number }[];
   gastosPorMes: Record<string, number>;
   gastosPorMesSucursal: Record<string, Record<string, number>>;
@@ -151,14 +151,17 @@ export function agregarGastos(
   totalTransacciones: number,
   anioActual: number,
 ): GastosAgregados {
-  const ingresos      = gastos.filter(r => r.tipo === 'INGRESO');
   // Toda factura es un gasto, venga de la planilla o del módulo: el lado que
   // se parecería a un ingreso se representa con los traspasos financieros, no
   // con una factura de tipo INGRESO. Por eso el total no filtra por tipo ni
   // por origen — eximir una de las dos fuentes haría que el mismo hecho
   // sumara distinto según de qué lado del corte cayera.
+  //
+  // Esta ruta solo lee la pestaña "Facturas", así que no conoce los ingresos:
+  // las ventas salen de los cierres de caja (/api/cierre-caja) y, para
+  // Producción, de ConectOca. El margen se calcula con esas ventas en quien
+  // las tiene — el tablero, Ventas e Informes —, no acá.
   const totalGastos   = gastos.reduce((s, r) => s + r.monto, 0);
-  const totalIngresos = ingresos.reduce((s, r) => s + r.monto, 0);
 
   const porMes: Record<string, { mes: number; anio: number; ventas: number; gastos: number }> = {};
   for (const r of gastos) {
@@ -210,8 +213,6 @@ export function agregarGastos(
   return {
     kpi: {
       totalGastos,
-      totalIngresos,
-      margen: totalIngresos > 0 ? ((totalIngresos - totalGastos) / totalIngresos) * 100 : 0,
       totalTransacciones,
     },
     chartData,
