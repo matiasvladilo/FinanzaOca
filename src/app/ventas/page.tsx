@@ -1,8 +1,10 @@
 'use client';
 
+import AnalysisTransitionNotice from '@/components/layout/AnalysisTransitionNotice';
+import type { GastosEnTransicion, OrigenGasto } from '@/types/api';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { getLocalRestriction } from '@/lib/session-client';
-import { esMesActualChile, esMesFuturoChile } from '@/lib/date-utils';
+import { esMesActualChile, esMesFuturoChile, hoyISOChile } from '@/lib/date-utils';
 import {
   AreaChart, Area,
   LineChart, Line,
@@ -442,6 +444,12 @@ function mesDefault(meses: string[]): string {
   const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
   return meses.includes(mesActual) ? mesActual : meses[meses.length - 1];
 }
+
+function permiteGastosFuturos(meses: ReadonlySet<string>, modoGastos: 'total' | 'hastaHoy') {
+  if (meses.size !== 1) return false;
+  const [mes] = meses;
+  return esMesFuturoChile(mes) || (esMesActualChile(mes) && modoGastos === 'total');
+}
 /** ¿La lista ordenada de meses "YYYY-MM" es una secuencia consecutiva? */
 function esContiguo(meses: string[]): boolean {
   for (let i = 1; i < meses.length; i++) {
@@ -465,7 +473,7 @@ function formatMesesLabel(mesesOrdenados: string[]): string {
 
 type MesSlice = { ventas: number; efectivo: number; tarjeta: number; transf: number };
 type DiaCaja = { fecha: string; local: string; ventas: number; efectivo: number; tarjeta: number; transf: number };
-type DiaGasto = { fecha: string; mesKey?: string; sucursal: string; monto: number; proveedor?: string; subtipo?: string };
+type DiaGasto = { fecha: string; mesKey?: string; sucursal: string; monto: number; proveedor?: string; subtipo?: string; origenDatos?: OrigenGasto };
 
 // Obtiene el lunes de la semana de una fecha ISO
 // FIX: no usar toISOString() — da fecha UTC, en UTC-3 devuelve domingo en lugar de lunes
@@ -701,6 +709,7 @@ export default function VentasPage() {
   const [compMes, setCompMes] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
   const [loadingSheet, setLoadingSheet] = useState(true);
+  const [gastosEnTransicion, setGastosEnTransicion] = useState<GastosEnTransicion>();
   // Modal de proveedor
   const [proveedorModal, setProveedorModal] = useState<{ nombre: string; localFilter: string | null } | null>(null);
   // Proyección de Ventas expandida (modal) y vista de Top Proveedores (lista/torta)
@@ -734,6 +743,7 @@ export default function VentasPage() {
       fetch('/api/ventas').then(r => r.json()),
     ])
       .then(([caja, facturas]) => {
+        setGastosEnTransicion(facturas.gastosEnTransicion);
         if (caja.ok) {
           setRawLocalMes(caja.porLocalMes ?? {});
           setRawDiasCaja(caja.registrosDiarios ?? []);
@@ -857,6 +867,19 @@ export default function VentasPage() {
     const rawGastosMes = modoEfectivo === 'total' ? rawGastosMesFinDeMes : rawGastosMesHastaHoy;
     const rawGastosMesSucursal = modoEfectivo === 'total' ? rawGastosMesSucursalFinDeMes : rawGastosMesSucursalHastaHoy;
     const produccionMes = modoEfectivo === 'total' ? produccionMesFinDeMes : produccionMesHastaHoy;
+    const hoy = hoyISOChile();
+
+    function netoTraspasos(locales: readonly string[]) {
+      return rawDiasGastos.reduce((total, row) => {
+        if (row.origenDatos !== 'traspaso' || (locales.length > 0 && !locales.includes(row.sucursal))) return total;
+        if (modoFiltro === 'dia') {
+          if ((fechaDesde && row.fecha < fechaDesde) || (fechaHasta && row.fecha > fechaHasta)) return total;
+        } else if (!mesesSel.has(row.mesKey ?? row.fecha.slice(0, 7)) || (modoEfectivo === 'hastaHoy' && row.fecha > hoy)) {
+          return total;
+        }
+        return total + row.monto;
+      }, 0);
+    }
     // ── Helper: chart data para un rango de días ─────────────────────────────
     function buildDayChart(fDesde: string, fHasta: string, localFilter: string | null = null) {
       // Producción no tiene registros diarios en rawDiasCaja — usar produccionMes (granularidad mensual)
@@ -1006,6 +1029,7 @@ export default function VentasPage() {
           if (fDesde && r.fecha < fDesde) continue;
           if (fHasta && r.fecha > fHasta) continue;
         } else {
+          if (gastosEnTransicion && modoEfectivo === 'hastaHoy' && r.fecha > hoy) continue;
           // Usar mesKey (mes de pago) si disponible; si no, usar YYYY-MM de la fecha de emisión
           const mes = r.mesKey ?? r.fecha.slice(0, 7);
           if (meses && !meses.has(mes)) continue;
@@ -1144,6 +1168,8 @@ export default function VentasPage() {
         : buildTransacciones('', '', mesesSel, 'mes', localSel[0]);
       return {
         totalVentas, totalGastos, totalVentasComp, totalGastosComp,
+        totalGastoPorProveedor: totalGastos - netoTraspasos(localSel.length === 2 ? localSel.slice(0, 1) : localSel),
+        totalGastoPorProveedorComp: totalGastosComp - (localSel.length === 2 ? netoTraspasos(localSel.slice(1)) : 0),
         chartData: multiChartData as unknown as ChartRow[],
         porLocalFiltrado, hasComp: localSel.length === 2, localDefs,
         totalTransacciones, topProveedores, topProveedoresComp,
@@ -1173,7 +1199,11 @@ export default function VentasPage() {
       const totalTransacciones = buildTransacciones(fechaDesde, fechaHasta, null, 'dia', dataAFilter);
       const topProveedores = buildTopProveedores(fechaDesde, fechaHasta, null, 'dia', dataAFilter);
       const topProveedoresComp = isLocalComp ? buildTopProveedores(fechaDesde, fechaHasta, null, 'dia', localSel[1]) : [];
-      return { totalVentas, totalGastos, totalVentasComp, totalGastosComp, chartData, porLocalFiltrado: porLocal, hasComp: isLocalComp, totalTransacciones, topProveedores, topProveedoresComp };
+      return {
+        totalVentas, totalGastos, totalVentasComp, totalGastosComp, chartData, porLocalFiltrado: porLocal,
+        hasComp: isLocalComp, totalTransacciones, topProveedores, topProveedoresComp,
+        totalGastoPorProveedor: totalGastos - netoTraspasos(localSel), totalGastoPorProveedorComp: totalGastosComp,
+      };
     }
 
     // ── Modo mes ─────────────────────────────────────────────────────────────
@@ -1236,10 +1266,14 @@ export default function VentasPage() {
     const topProveedores = buildTopProveedores('', '', mesesSel, 'mes', dataAFilter);
     const topProveedoresComp = isLocalComp ? buildTopProveedores('', '', mesesSel, 'mes', localSel[1]) : [];
     const hasComp = isLocalComp || (isPeriodComp && totalVentasComp > 0);
-    return { totalVentas, totalGastos, totalVentasComp, totalGastosComp, chartData, porLocalFiltrado, hasComp, totalTransacciones, topProveedores, topProveedoresComp };
+    return {
+      totalVentas, totalGastos, totalVentasComp, totalGastosComp, chartData, porLocalFiltrado, hasComp,
+      totalTransacciones, topProveedores, topProveedoresComp,
+      totalGastoPorProveedor: totalGastos - netoTraspasos(localSel), totalGastoPorProveedorComp: totalGastosComp,
+    };
   }, [rawLocalMes, modoGastos, rawGastosMesHastaHoy, rawGastosMesFinDeMes, rawGastosMesSucursalHastaHoy, rawGastosMesSucursalFinDeMes, rawDiasCaja, rawDiasGastos, produccionMesHastaHoy, produccionMesFinDeMes, produccionTopProveedores, localSel,
       mesesSel, mesesDisponibles, fechaDesde, fechaHasta, modoFiltro,
-      compOn, compMes]);
+      compOn, compMes, gastosEnTransicion]);
 
   // ── Detalle de proveedor seleccionado ──────────────────────
   const proveedorDetalle = useMemo(() => {
@@ -1248,12 +1282,14 @@ export default function VentasPage() {
     const porMes: Record<string, number> = {};
     const porLocal: Record<string, number> = {};
     let total = 0;
+    const corte = gastosEnTransicion && !permiteGastosFuturos(mesesSel, modoGastos) ? hoyISOChile() : null;
     for (const r of rawDiasGastos) {
       if ((r.proveedor ?? '').toLowerCase() !== nombre.toLowerCase()) continue;
       if (localFilter && r.sucursal !== localFilter) continue;
       const mes = r.fecha?.slice(0, 7) ?? '';
       if (modoFiltro === 'mes') {
         if (!mesesSel.has(mes)) continue;
+        if (corte && r.fecha > corte) continue;
       } else {
         if (fechaDesde && r.fecha < fechaDesde) continue;
         if (fechaHasta && r.fecha > fechaHasta) continue;
@@ -1266,10 +1302,12 @@ export default function VentasPage() {
     const meses = Object.entries(porMes).sort(([a], [b]) => a.localeCompare(b));
     const locales = Object.entries(porLocal).sort(([, a], [, b]) => b - a);
     return { total, meses, locales };
-  }, [proveedorModal, rawDiasGastos, mesesSel, fechaDesde, fechaHasta, modoFiltro]);
+  }, [proveedorModal, rawDiasGastos, mesesSel, fechaDesde, fechaHasta, modoFiltro, modoGastos, gastosEnTransicion]);
 
   const ventasReal = filteredData.totalVentas;
   const gastosReal = filteredData.totalGastos;
+  const gastosOriginales = filteredData.totalGastoPorProveedor;
+  const gastosOriginalesComp = filteredData.totalGastoPorProveedorComp;
   const ventasComp = filteredData.totalVentasComp ?? 0;
   const gastosComp = filteredData.totalGastosComp ?? 0;
   const hasComp    = filteredData.hasComp ?? false;
@@ -1280,6 +1318,7 @@ export default function VentasPage() {
   const PANADERIA_RE = /panaderi|pasteler/i;
   const gastosSinPanaderia = useMemo(() => {
     const locFilt = localSel.length === 1 ? localSel[0] : null;
+    const corte = gastosEnTransicion && !permiteGastosFuturos(mesesSel, modoGastos) ? hoyISOChile() : null;
     let sum = 0;
     for (const r of rawDiasGastos) {
       if (!r.fecha) continue;
@@ -1293,11 +1332,12 @@ export default function VentasPage() {
       } else {
         const mes = r.fecha.slice(0, 7);
         if (!mesesSel.has(mes)) continue;
+        if (corte && r.fecha > corte) continue;
       }
       sum += r.monto;
     }
     return sum;
-  }, [rawDiasGastos, localSel, modoFiltro, fechaDesde, fechaHasta, mesesSel]);
+  }, [rawDiasGastos, localSel, modoFiltro, fechaDesde, fechaHasta, mesesSel, modoGastos, gastosEnTransicion]);
   const indiceP = ventasReal > 0 ? ((gastosSinPanaderia / ventasReal) * 100).toFixed(1) : '0.0';
   const chartData = filteredData.chartData.length > 0 ? filteredData.chartData : rawData['30D'];
   const localRestriccion = getLocalRestriction(); // null si puede ver todos
@@ -1405,6 +1445,13 @@ export default function VentasPage() {
     exportToCSV(chartData.map(d => ({ Fecha: d.fecha, Ventas: d.ventas, Gastos: d.gastos })), 'ventas_gastos');
     toast('Datos del gráfico exportados');
   };
+
+  if (gastosEnTransicion === 'error') return (
+    <>
+      <Header />
+      <main className="px-3 py-4 sm:px-6"><AnalysisTransitionNotice status="error" /></main>
+    </>
+  );
 
   return (
     <div className="flex flex-col flex-1 min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -1549,6 +1596,8 @@ export default function VentasPage() {
       </div>
 
       <main className="flex-1 px-3 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5 pb-8">
+        <AnalysisTransitionNotice status={gastosEnTransicion} />
+
 
         {/* ── KPIs ── */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
@@ -1802,7 +1851,7 @@ export default function VentasPage() {
                   onClick={() => {
                     exportToCSV(filteredData.topProveedores.map((p, i) => ({
                       '#': i + 1, Proveedor: p.nombre, 'Monto CLP': p.monto,
-                      '% del Total': gastosReal > 0 ? ((p.monto / gastosReal) * 100).toFixed(1) + '%' : '—',
+                      '% del Total': gastosOriginales > 0 ? ((p.monto / gastosOriginales) * 100).toFixed(1) + '%' : '—',
                     })), 'top_proveedores');
                     toast('Top proveedores exportado');
                   }}
@@ -1834,7 +1883,7 @@ export default function VentasPage() {
                           if (!active || !payload?.length) return null;
                           const d = payload[0];
                           const value = (d.value as number) ?? 0;
-                          const pct = gastosReal > 0 ? ((value / gastosReal) * 100).toFixed(1) : '0';
+                          const pct = gastosOriginales > 0 ? ((value / gastosOriginales) * 100).toFixed(1) : '0';
                           return (
                             <div className="rounded-xl shadow-lg px-3 py-2.5 text-[11px]"
                               style={{ background: 'var(--card)', border: '1px solid var(--border-2)', color: 'var(--text)' }}>
@@ -1855,8 +1904,8 @@ export default function VentasPage() {
               /* ── Modo comparativo: 2 columnas ── */
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
-                  { label: localSel[0], list: filteredData.topProveedores, gastos: gastosReal, color: 'text-blue-600', bar: 'bg-blue-400' },
-                  { label: localSel[1], list: filteredData.topProveedoresComp, gastos: gastosComp, color: 'text-purple-600', bar: 'bg-purple-400' },
+                  { label: localSel[0], list: filteredData.topProveedores, gastos: gastosOriginales, color: 'text-blue-600', bar: 'bg-blue-400' },
+                  { label: localSel[1], list: filteredData.topProveedoresComp, gastos: gastosOriginalesComp, color: 'text-purple-600', bar: 'bg-purple-400' },
                 ].map(({ label, list, gastos, color, bar }) => (
                   <div key={label}>
                     <p className={`text-[10px] font-bold uppercase tracking-wider mb-2 ${color}`}>{label}</p>
@@ -1921,7 +1970,7 @@ export default function VentasPage() {
                     <p className="text-[11px] text-gray-400 py-4 text-center">Sin datos para el período seleccionado</p>
                   ) : (
                     filteredData.topProveedores.map((p, i) => {
-                      const pct = gastosReal > 0 ? ((p.monto / gastosReal) * 100).toFixed(1) : '0';
+                      const pct = gastosOriginales > 0 ? ((p.monto / gastosOriginales) * 100).toFixed(1) : '0';
                       return (
                         <div
                           key={p.nombre}

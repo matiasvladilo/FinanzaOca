@@ -1,5 +1,6 @@
 'use client';
 
+import AnalysisTransitionNotice from '@/components/layout/AnalysisTransitionNotice';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -423,6 +424,13 @@ export default function FactorIndicePage() {
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────
+  if (ventasData?.gastosEnTransicion === 'error') return (
+    <>
+      <Header />
+      <main className="px-3 py-4 sm:px-6"><AnalysisTransitionNotice status="error" /></main>
+    </>
+  );
+
   return (
     <div className="flex flex-col flex-1 min-h-screen" style={{ background: 'var(--bg)' }}>
 
@@ -510,6 +518,8 @@ export default function FactorIndicePage() {
 
       {/* ── Main ── */}
       <main className="flex-1 px-3 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
+        <AnalysisTransitionNotice status={ventasData?.gastosEnTransicion} />
+
 
         {/* ── Panel de Comparación ── */}
         {compOn && compFactorData && (
@@ -811,7 +821,7 @@ export default function FactorIndicePage() {
                                   <span className="text-blue-400">V:</span> {ventas > 0 ? fmtM(ventas) : '—'}
                                 </p>
                                 <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>
-                                  <span className="text-red-400">G:</span> {gastos > 0 ? fmtM(gastos) : '—'}
+                                  <span className="text-red-400">G:</span> {gastos > 0 || (gastos < 0 && ventasData?.gastosEnTransicion) ? fmtM(gastos) : '—'}
                                 </p>
                               </div>
                             </div>

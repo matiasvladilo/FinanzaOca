@@ -13,6 +13,13 @@ import { parseMonto, parseFecha, getMesLabel, findHeader, normalizeProveedorName
 import { withCacheSWR } from '@/lib/data/cache';
 import { requireAuth } from '@/lib/auth-api';
 import { hoyISOChile } from '@/lib/date-utils';
+import { cutoverFor, mergeAnalysisExpenses, parseExpenseCutovers, type ExpenseCutovers } from '@/lib/gestion-locales/analysis-merge';
+import { isIsolatedAnalysisPreview, previewExpenseSheets, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { loadAnalysisRows } from '@/lib/gestion-locales/analysis-store';
+import { getRecordsActor, normalizeBranch } from '@/lib/gestion-locales/authorization';
+import { recordsReply } from '@/lib/gestion-locales/records-api';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import type { OrigenGasto } from '@/types/api';
 
 const CACHE_KEY = 'ventas-v14';
 
@@ -31,13 +38,18 @@ export interface FacturaSinFecha {
 }
 
 export interface RegistroFactura {
-  id: number; sucursal: string; tipo: string; subtipo: string;
+  id: number | string; sucursal: string; tipo: string; subtipo: string;
   proveedor: string; medioPago: string; monto: number;
   fecha: string; mes: number; anio: number;
+  origenDatos?: OrigenGasto;
 }
 
 async function fetchLocalVentas(nombre: string, sheetId: string, tab: string) {
   const rows = await readSheet(sheetId, `${tab}!A1:Z5000`);
+  return parseLocalVentas(nombre, rows);
+}
+
+function parseLocalVentas(nombre: string, rows: string[][]) {
   if (rows.length < 2) return { registros: [], sinFecha: [] };
 
   const [headers, ...dataRows] = rows;
@@ -140,11 +152,12 @@ export function agregarGastos(
   anioActual: number,
 ): GastosAgregados {
   const ingresos      = gastos.filter(r => r.tipo === 'INGRESO');
-  const totalGastos   = gastos.reduce((s, r) => s + r.monto, 0);
+  const financialExpenses = gastos.filter(isFinancialExpense);
+  const totalGastos   = financialExpenses.reduce((s, r) => s + r.monto, 0);
   const totalIngresos = ingresos.reduce((s, r) => s + r.monto, 0);
 
   const porMes: Record<string, { mes: number; anio: number; ventas: number; gastos: number }> = {};
-  for (const r of gastos) {
+  for (const r of financialExpenses) {
     if (r.anio > anioActual) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!porMes[key]) porMes[key] = { mes: r.mes, anio: r.anio, ventas: 0, gastos: 0 };
@@ -157,14 +170,14 @@ export function agregarGastos(
   for (const [key, v] of Object.entries(porMes)) gastosPorMes[key] = v.gastos;
 
   const porSucursal: Record<string, { ventas: number; gastos: number; transacciones: number }> = {};
-  for (const r of gastos) {
+  for (const r of financialExpenses) {
     if (!porSucursal[r.sucursal]) porSucursal[r.sucursal] = { ventas: 0, gastos: 0, transacciones: 0 };
     porSucursal[r.sucursal].gastos += r.monto;
-    porSucursal[r.sucursal].transacciones++;
+    if (r.origenDatos !== 'traspaso') porSucursal[r.sucursal].transacciones++;
   }
 
   const gastosPorMesSucursal: Record<string, Record<string, number>> = {};
-  for (const r of gastos) {
+  for (const r of financialExpenses) {
     if (r.anio > anioActual) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!gastosPorMesSucursal[r.sucursal]) gastosPorMesSucursal[r.sucursal] = {};
@@ -173,7 +186,8 @@ export function agregarGastos(
 
   const porProveedor: Record<string, number> = {};
   const proveedorNombre: Record<string, string> = {};
-  for (const r of gastos) {
+  for (const r of financialExpenses) {
+    if (r.origenDatos === 'traspaso') continue;
     const canonico = normalizeProveedorName(r.proveedor);
     const key = canonico.toLowerCase();
     if (!proveedorNombre[key]) proveedorNombre[key] = canonico;
@@ -184,7 +198,8 @@ export function agregarGastos(
     .map(([key, monto]) => ({ nombre: proveedorNombre[key], monto }));
 
   const porMedioPago: Record<string, number> = {};
-  for (const r of gastos) {
+  for (const r of financialExpenses) {
+    if (r.origenDatos === 'traspaso') continue;
     porMedioPago[r.medioPago] = (porMedioPago[r.medioPago] ?? 0) + r.monto;
   }
 
@@ -204,11 +219,20 @@ export function agregarGastos(
   };
 }
 
+function isFinancialExpense(row: RegistroFactura) {
+  return row.origenDatos !== 'supabase' || row.tipo === 'GASTO';
+}
+
 export async function fetchVentasData() {
   return withCacheSWR(CACHE_KEY, fetchVentasRaw);
 }
 
 async function fetchVentasRaw() {
+  const { registros, sinFecha } = await readSheetExpenses();
+  return buildVentasData(registros, sinFecha);
+}
+
+async function readSheetExpenses() {
   const locales = getLocalesConfig();
 
   const results = await Promise.allSettled(
@@ -236,6 +260,10 @@ async function fetchVentasRaw() {
     console.warn(`[ventas] ${facturasSinFecha.length} facturas sin fecha de vencimiento válida (${total}) — excluidas de los totales`);
   }
 
+  return { registros, sinFecha: facturasSinFecha };
+}
+
+function buildVentasData(registros: RegistroFactura[], facturasSinFecha: FacturaSinFecha[]) {
   if (registros.length === 0) return null;
 
   const HOY_ISO = hoyISOChile();
@@ -257,7 +285,8 @@ async function fetchVentasRaw() {
   const gastosCrudo    = registros;
   const gastosHastaHoy = registros.filter(r => r.fecha <= HOY_ISO);
 
-  const hastaHoy = agregarGastos(gastosHastaHoy, registros.length, ANIO_ACTUAL);
+  const originalRecords = registros.filter((r) => r.origenDatos !== 'traspaso');
+  const hastaHoy = agregarGastos(gastosHastaHoy, originalRecords.length, ANIO_ACTUAL);
   // OJO con la forma de `finDeMes`: se agrega sobre TODAS las facturas
   // cargadas, sin ningún recorte temporal. Sus campos agregados de todo el
   // período (`kpi`, `porSucursal`, `topProveedores`, `porMedioPago`) incluyen
@@ -265,10 +294,10 @@ async function fetchVentasRaw() {
   // indexados por mes (`gastosPorMes`, `gastosPorMesSucursal`, `chartData`)
   // son seguros de leer per-month; los agregados de arriba únicamente tienen
   // sentido cuando no hay mes seleccionado (donde el front fuerza 'hastaHoy').
-  const finDeMes = agregarGastos(gastosCrudo, registros.length, ANIO_ACTUAL);
+  const finDeMes = agregarGastos(gastosCrudo, originalRecords.length, ANIO_ACTUAL);
 
   const registrosDiariosGastos = gastosCrudo
-    .filter(r => r.fecha)
+    .filter(r => r.fecha && isFinancialExpense(r))
     .map(r => ({
       fecha: r.fecha,
       mesKey: `${r.anio}-${String(r.mes).padStart(2, '0')}`,
@@ -281,6 +310,7 @@ async function fetchVentasRaw() {
       // distintos en vez de uno solo.
       proveedor: normalizeProveedorName(r.proveedor),
       subtipo: r.subtipo,
+      ...(r.origenDatos ? { origenDatos: r.origenDatos } : {}),
     }));
 
   return {
@@ -293,14 +323,47 @@ async function fetchVentasRaw() {
     porMedioPago: hastaHoy.porMedioPago,
     registrosDiariosGastos,
     facturasSinFecha,
-    ultimosRegistros: registros.slice(-10).reverse(),
+    ultimosRegistros: originalRecords.slice(-10).reverse(),
     finDeMes,
   };
+}
+
+async function transitionData(req: NextRequest, actor: NonNullable<ReturnType<typeof getRecordsActor>>, cutovers: ExpenseCutovers) {
+  const local = actor.role === 'local' ? actor.branch : null;
+  const minDate = local ? cutoverFor(local, cutovers)
+    : Object.values(cutovers).sort()[0];
+  const localPreview = usesAnalysisFixtures();
+  if (!localPreview && getLocalesConfig().length === 0) throw new Error('Falta la fuente histórica de facturas.');
+  const historical = localPreview
+    ? { registros: previewExpenseSheets().flatMap(({ sucursal, rows }) => parseLocalVentas(sucursal, rows).registros), sinFecha: [] }
+    : await withCacheSWR('ventas-facturas-sheets-v1', readSheetExpenses);
+  const { invoices, transfers } = minDate
+    ? await loadAnalysisRows(req.cookies.get(SESSION_COOKIE)?.value, local, minDate)
+    : { invoices: [], transfers: [] };
+  const merged = mergeAnalysisExpenses(historical.registros, invoices, transfers, cutovers, local);
+  const sinFecha = historical.sinFecha.filter((row) => !local || normalizeBranch(row.sucursal) === local);
+  return recordsReply({
+    ok: true,
+    ...(buildVentasData(merged, sinFecha) ?? { registros: [], kpi: null, chartData: [] }),
+    gastosEnTransicion: localPreview ? 'prueba' : 'activo',
+  });
 }
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
+
+  const rawCutovers = isIsolatedAnalysisPreview() ? process.env.GESTION_LOCALES_CORTE_GASTOS : undefined;
+  if (rawCutovers !== undefined) {
+    const actor = getRecordsActor(auth.user);
+    if (!actor) return recordsReply({ ok: false, error: 'Tu perfil no tiene acceso al análisis de la transición.' }, 403);
+    try {
+      const cutovers = parseExpenseCutovers(rawCutovers);
+      if (cutovers) return await transitionData(req, actor, cutovers);
+    } catch {
+      return recordsReply({ ok: false, gastosEnTransicion: 'error', error: 'No se pudieron cargar los gastos de la transición.' }, 503);
+    }
+  }
 
   try {
     // Si viene un ?tab= personalizado, leer sin caché (caso especial)

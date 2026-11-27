@@ -47,5 +47,6 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Validar en formulario, servidor y Supabase staging el subtipo fijo Factura y el número obligatorio para pagos por cheque.
 - [x] Implementar correcciones, anulaciones, restauración, historial y reglas por período en Facturas. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-facturas-acciones.md)
 - [x] Implementar Traspasos Financieros, reservas de Facturas y ajustes por mes y sucursal en staging. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-traspasos.md)
-- [ ] Integrar los ajustes confirmados en los indicadores con una fecha de corte por fuente.
+- [x] Integrar los ajustes confirmados en el tablero, Ventas y Factor Índice de localhost con corte por sucursal. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-indicadores.md)
+- [ ] Preparar el adaptador de Producción y los informes automáticos para la transición de fuentes.
 - [ ] Implementar Cierre de Caja, Merma e Historial general.

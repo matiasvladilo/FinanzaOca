@@ -12,6 +12,7 @@ import {
   parseLocalEnv,
   validateLocalConfig,
 } from './run-gestion-locales-isolated.mjs';
+import { buildPreviewEnvironment } from './run-gestion-locales-preview.mjs';
 
 const validConfig = {
   GESTION_LOCALES_ENV: 'local-isolated',
@@ -145,6 +146,48 @@ test('validateLocalConfig accepts only integer ports from 1 through 65535', () =
   assert.throws(() => validateLocalConfig({ ...validConfig, PORT: '0' }), /PORT.*1.*65535/);
   assert.throws(() => validateLocalConfig({ ...validConfig, PORT: '65536' }), /PORT.*1.*65535/);
   assert.equal(validateLocalConfig({ ...validConfig, PORT: '65535' }).PORT, '65535');
+});
+
+test('allows workspace preview settings through both launchers without inheriting credentials', () => {
+  const workspaceConfig = {
+    ...validConfig,
+    GESTION_LOCALES_ANALISIS_FICTICIO: '1',
+    GESTION_LOCALES_CORTE_GASTOS: '{"la-reina":"2026-09-04","bilbao":"2026-09-04"}',
+  };
+  const workspace = createIntegrationWorkspace();
+
+  try {
+    writeFileSync(join(workspace, '.env.local'), Object.entries(workspaceConfig).map(([key, value]) => `${key}=${value}`).join('\n'));
+    const config = loadWorkspaceConfig(workspace);
+    const isolated = buildIsolatedEnv({
+      GESTION_LOCALES_ANALISIS_FICTICIO: 'unsafe',
+      GESTION_LOCALES_CORTE_GASTOS: 'unsafe',
+      GOOGLE_PRIVATE_KEY: 'must-not-survive',
+      SUPABASE_SERVICE_ROLE_KEY: 'must-not-survive',
+    }, config);
+    const preview = buildPreviewEnvironment(isolated, config);
+
+    assert.equal(preview.NODE_ENV, 'development');
+    assert.equal(preview.GESTION_LOCALES_STAGING_RELAY, '1');
+    assert.equal(preview.GESTION_LOCALES_ANALISIS_FICTICIO, workspaceConfig.GESTION_LOCALES_ANALISIS_FICTICIO);
+    assert.equal(preview.GESTION_LOCALES_CORTE_GASTOS, workspaceConfig.GESTION_LOCALES_CORTE_GASTOS);
+    assert.equal(preview.GOOGLE_PRIVATE_KEY, undefined);
+    assert.equal(preview.SUPABASE_SERVICE_ROLE_KEY, undefined);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('rejects every configured synthetic analysis flag except literal 1', () => {
+  for (const value of ['', '0', 'true', 1]) {
+    assert.throws(() => validateLocalConfig({ ...validConfig, GESTION_LOCALES_ANALISIS_FICTICIO: value }),
+      /GESTION_LOCALES_ANALISIS_FICTICIO/u);
+  }
+});
+
+test('requires a configured cutoff before enabling synthetic analysis', () => {
+  assert.throws(() => validateLocalConfig({ ...validConfig, GESTION_LOCALES_ANALISIS_FICTICIO: '1' }),
+    /GESTION_LOCALES_CORTE_GASTOS/u);
 });
 
 test('buildIsolatedEnv removes inherited integration secrets and preserves the local marker', () => {

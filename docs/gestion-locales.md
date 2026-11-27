@@ -251,6 +251,10 @@ Ambas fuentes deben consolidarse mediante una capa de normalización que:
 - no modifique las planillas históricas de producción;
 - no aplique retroactivamente la nueva fórmula de traspasos a períodos históricos ya ajustados manualmente.
 
+En la vista aislada de Análisis, cada local con corte configurado toma las facturas de Sheets anteriores al corte y las de Supabase desde ese día, inclusive. Las facturas nuevas clasificadas como ingreso se informan como ingresos de Facturas. Las ventas de los indicadores siguen leyéndose de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
+
+La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina` y `bilbao`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
+
 Planillas identificadas:
 
 - `PLANILLA.PV.G`;
@@ -359,7 +363,7 @@ Gasto ajustado = gastos originales
 
 El gasto consolidado de la empresa no cambia por un traspaso entre sucursales incluidas en el mismo consolidado. El control de cheques conserva el monto original pagado.
 
-En staging, la vista de Traspasos muestra los ajustes confirmados por mes y sucursal. El tablero financiero existente conserva su fuente histórica mientras se valida la fecha de corte y la combinación de fuentes necesarias para incorporar estos ajustes una sola vez.
+En staging, Traspasos muestra los ajustes confirmados por mes y sucursal. El tablero, Ventas y Factor Índice incorporan ambos lados de un traspaso cuando su fecha de imputación alcanza el corte de ambos locales. Los ajustes entran en las series financieras diarias y mensuales. El ranking por proveedor, los medios de pago y los cheques siguen mostrando importes de facturas.
 
 ### 9.6 Fecha de imputación y períodos
 

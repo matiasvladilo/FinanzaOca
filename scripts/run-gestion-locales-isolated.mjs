@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const ALLOWED_LOCAL_KEYS = new Set(['SESSION_SECRET', 'GESTION_LOCALES_ENV', 'PORT']);
+const ALLOWED_LOCAL_KEYS = new Set([
+  'SESSION_SECRET',
+  'GESTION_LOCALES_ENV',
+  'PORT',
+  'GESTION_LOCALES_CORTE_GASTOS',
+  'GESTION_LOCALES_ANALISIS_FICTICIO',
+]);
 
 const FORBIDDEN_WORKSPACE_FILES = [
   '.env',
@@ -59,6 +65,14 @@ export function validateLocalConfig(config) {
 
   if (config.GESTION_LOCALES_ENV !== 'local-isolated') {
     throw new Error('GESTION_LOCALES_ENV must be local-isolated');
+  }
+
+  if (config.GESTION_LOCALES_ANALISIS_FICTICIO !== undefined && config.GESTION_LOCALES_ANALISIS_FICTICIO !== '1') {
+    throw new Error('GESTION_LOCALES_ANALISIS_FICTICIO must be 1 when configured');
+  }
+  if (config.GESTION_LOCALES_ANALISIS_FICTICIO === '1'
+    && (typeof config.GESTION_LOCALES_CORTE_GASTOS !== 'string' || !config.GESTION_LOCALES_CORTE_GASTOS.trim())) {
+    throw new Error('GESTION_LOCALES_CORTE_GASTOS is required for synthetic analysis');
   }
 
   if (typeof config.SESSION_SECRET !== 'string' || config.SESSION_SECRET.length < 32) {

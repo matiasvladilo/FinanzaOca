@@ -1,0 +1,86 @@
+import type { RegistroFactura } from '@/app/api/ventas/route';
+import type { AnalysisInvoice, AnalysisTransfer } from './analysis-store';
+import { normalizeBranch } from './authorization';
+import type { RecordsBranch } from './invoice-contract';
+import { isCalendarDate } from './invoice-input';
+
+const expenseBranchNames = {
+  'la-reina': 'La Reina', pv: 'PV', pt: 'PT', bilbao: 'Bilbao',
+} as const;
+type ExpenseBranch = keyof typeof expenseBranchNames;
+export type ExpenseCutovers = Partial<Record<ExpenseBranch, string>>;
+
+function isExpenseBranch(branch: string | undefined): branch is ExpenseBranch {
+  return branch !== undefined && Object.hasOwn(expenseBranchNames, branch);
+}
+
+export function parseExpenseCutovers(raw: string | undefined): ExpenseCutovers | null {
+  if (raw === undefined) return null;
+  const config: unknown = JSON.parse(raw);
+  if (!config || typeof config !== 'object' || Array.isArray(config) || !Object.keys(config).length
+    || Object.entries(config).some(([key, date]) => !isExpenseBranch(key) || !isCalendarDate(date) || date < '2020-01-01')) {
+    throw new Error('Fecha de corte de gastos inválida.');
+  }
+  return config as ExpenseCutovers;
+}
+
+export function cutoverFor(branch: string | undefined, cutovers: ExpenseCutovers) {
+  return isExpenseBranch(branch) ? cutovers[branch] : undefined;
+}
+
+function dateFields(fecha: string) {
+  return { fecha, mes: Number(fecha.slice(5, 7)), anio: Number(fecha.slice(0, 4)) };
+}
+
+export function mergeAnalysisExpenses(
+  historical: readonly RegistroFactura[],
+  invoices: readonly AnalysisInvoice[],
+  transfers: readonly AnalysisTransfer[],
+  cutovers: ExpenseCutovers,
+  localBranch: RecordsBranch | null,
+): RegistroFactura[] {
+  const rows: RegistroFactura[] = [];
+  for (const invoice of historical) {
+    const branch = normalizeBranch(invoice.sucursal);
+    const cutoff = cutoverFor(branch, cutovers);
+    if ((localBranch === null || localBranch === branch) && (!cutoff || invoice.fecha < cutoff)) {
+      rows.push({ ...invoice, origenDatos: 'sheets' });
+    }
+  }
+
+  const invoiceIds = new Set<string>();
+  for (const invoice of invoices) {
+    const branch = invoice.branch;
+    if (!isExpenseBranch(branch) || (localBranch !== null && branch !== localBranch) || invoiceIds.has(invoice.id)) continue;
+    const cutoff = cutovers[branch];
+    if (!cutoff || invoice.fecha_emision < cutoff) continue;
+    invoiceIds.add(invoice.id);
+    rows.push({
+      id: invoice.id,
+      sucursal: expenseBranchNames[branch],
+      ...dateFields(invoice.fecha_emision),
+      tipo: invoice.tipo, subtipo: invoice.subtipo, proveedor: invoice.proveedor,
+      medioPago: invoice.medio_pago ?? '', monto: invoice.total_factura, origenDatos: 'supabase',
+    });
+  }
+
+  const transferIds = new Set<string>();
+  for (const transfer of transfers) {
+    const { origen, destino, fecha_imputacion } = transfer;
+    if (!isExpenseBranch(origen) || !isExpenseBranch(destino) || transferIds.has(transfer.id)) continue;
+    const originCutoff = cutovers[origen];
+    const destinationCutoff = cutovers[destino];
+    if (!originCutoff || !destinationCutoff || fecha_imputacion < originCutoff || fecha_imputacion < destinationCutoff) continue;
+    transferIds.add(transfer.id);
+    for (const [branch, sign] of [[origen, -1], [destino, 1]] as const) {
+      if (localBranch !== null && branch !== localBranch) continue;
+      rows.push({
+        id: transfer.id + ':' + branch,
+        sucursal: expenseBranchNames[branch], ...dateFields(fecha_imputacion),
+        tipo: 'GASTO', subtipo: 'Traspaso financiero', proveedor: '', medioPago: '',
+        monto: sign * transfer.monto, origenDatos: 'traspaso',
+      });
+    }
+  }
+  return rows.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.sucursal.localeCompare(b.sucursal));
+}

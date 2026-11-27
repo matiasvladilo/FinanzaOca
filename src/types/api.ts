@@ -69,6 +69,9 @@ export interface VentasChartPoint {
   gastos: number;
 }
 
+export type GastosEnTransicion = 'prueba' | 'activo' | 'error';
+export type OrigenGasto = 'sheets' | 'supabase' | 'traspaso';
+
 export interface SucursalSlice {
   ventas: number;
   gastos: number;
@@ -84,7 +87,8 @@ export interface VentasResponse {
   porSucursal: Record<string, SucursalSlice>;
   topProveedores: { nombre: string; monto: number }[];
   porMedioPago: Record<string, number>;
-  registrosDiariosGastos: { fecha: string; sucursal: string; monto: number }[];
+  registrosDiariosGastos: { fecha: string; sucursal: string; monto: number; origenDatos?: OrigenGasto }[];
+  gastosEnTransicion?: GastosEnTransicion;
   /**
    * Variante "fin de mes" de los agregados de gastos: las mismas cifras pero
    * sin recortar en el día de hoy (incluye facturas con vencimiento futuro).

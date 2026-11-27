@@ -6,12 +6,21 @@
  *   Local, Fecha, Mes, Efectivo Final, Tarjeta, Transferencias, Total Venta
  */
 
-import { NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth-api';
 import { readSheet, getLocalesConfig } from '@/lib/google-sheets';
 import { parseMonto, parseFecha, getMesLabel, findHeader } from '@/lib/data/parsers';
 import { withCacheSWR } from '@/lib/data/cache';
+import { getRecordsActor, normalizeBranch } from '@/lib/gestion-locales/authorization';
+import { usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
 
 const CACHE_KEY = 'cierre-caja-v3';
+const cierresFicticios = [
+  ['La Reina', '31/08/2026', 1_000_000],
+  ['La Reina', '04/09/2026', 2_000_000],
+  ['Bilbao', '31/08/2026', 600_000],
+  ['Bilbao', '04/09/2026', 1_000_000],
+] as const;
 
 async function fetchLocalCierreCaja(nombre: string, sheetId: string, tab: string) {
   const rows = await readSheet(sheetId, `${tab}!A1:J5000`);
@@ -92,7 +101,10 @@ async function fetchCierreCajaRaw() {
   }
 
   const registros = results.flatMap(r => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof fetchLocalCierreCaja>>>).value);
+  return agregarCierreCaja(registros);
+}
 
+function agregarCierreCaja(registros: Awaited<ReturnType<typeof fetchLocalCierreCaja>>) {
   if (registros.length === 0) return null;
 
   // ── KPI global ──────────────────────────────────────────────────────────
@@ -183,18 +195,39 @@ async function fetchCierreCajaRaw() {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const data = await fetchCierreCajaData();
+    const preview = usesAnalysisFixtures();
+    let data: Awaited<ReturnType<typeof fetchCierreCajaData>>;
+    if (preview) {
+      const auth = await requireAuth(req);
+      if (auth instanceof NextResponse) return auth;
+      const actor = getRecordsActor(auth.user);
+      if (!actor) return NextResponse.json({ ok: false, error: 'Acceso denegado' }, { status: 403 });
+
+      const registros = cierresFicticios
+        .filter(([local]) => actor.role === 'admin' || normalizeBranch(local) === actor.branch)
+        .map(([local, fecha, totalVenta], index) => {
+          const { iso, mes, anio } = parseFecha(fecha);
+          return {
+            id: index + 1, local, fecha, fechaISO: iso, mes, anio,
+            efectivo: 0, tarjeta: totalVenta, transf: 0, totalVenta,
+          };
+        });
+      data = agregarCierreCaja(registros);
+    } else {
+      data = await fetchCierreCajaData();
+    }
+    const responseInit = preview ? { headers: { 'Cache-Control': 'private, no-store' } } : undefined;
     if (!data) {
       return NextResponse.json({
         ok: true,
         kpi: null, chartData: [], porLocal: {}, porLocalMes: {},
         mesesDisponibles: [], medioPago: { efectivo: 0, tarjeta: 0, transf: 0 },
         registrosDiarios: [],
-      });
+      }, responseInit);
     }
-    return NextResponse.json({ ok: true, ...data });
+    return NextResponse.json({ ok: true, ...data }, responseInit);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error desconocido';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

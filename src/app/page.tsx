@@ -1,5 +1,6 @@
 'use client';
 
+import AnalysisTransitionNotice from '@/components/layout/AnalysisTransitionNotice';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Store, Receipt, TrendingUp, Building2, Calendar, ChevronDown, X, GitCompare } from 'lucide-react';
 import { ComparisonPanel } from '@/components/ui/ComparisonPanel';
@@ -594,6 +595,13 @@ export default function DashboardPage() {
     ? ((activeData.totalGastos - computedComp.totalGastos) / computedComp.totalGastos) * 100 : null;
   const compLabel = mesComp ? `vs ${mesLabel(mesComp)}` : '';
 
+  if (vData?.gastosEnTransicion === 'error') return (
+    <>
+      <Header />
+      <main className="px-3 py-4 sm:px-6"><AnalysisTransitionNotice status="error" /></main>
+    </>
+  );
+
   return (
     <div className="flex flex-col flex-1">
       <Header
@@ -602,6 +610,8 @@ export default function DashboardPage() {
       />
 
       <main className="flex-1 px-4 lg:px-6 py-4 lg:py-5 space-y-4 lg:space-y-5 pb-6">
+        <AnalysisTransitionNotice status={vData?.gastosEnTransicion} />
+
 
         {/* ── Filtros ─────────────────────────────────────────────────────── */}
         <div className="flex items-center gap-2 flex-wrap">

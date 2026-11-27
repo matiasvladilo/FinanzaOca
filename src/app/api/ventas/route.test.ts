@@ -1,4 +1,6 @@
-import { describe, expect, test, vi } from 'vitest';
+// @vitest-environment node
+import { NextRequest } from 'next/server';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 // route.ts importa '@/lib/google-sheets', que hace `import 'server-only'` —
 // ese paquete tira siempre bajo vitest (no hay bundler de Next.js que lo
@@ -10,8 +12,13 @@ vi.mock('@/lib/google-sheets', () => ({
   readSheet: vi.fn(),
   getLocalesConfig: vi.fn(() => []),
 }));
+vi.mock('@/lib/gestion-locales/analysis-store', () => ({ loadAnalysisRows: vi.fn() }));
+vi.mock('@/lib/data/cache', () => ({ withCacheSWR: (_key: string, loader: () => Promise<unknown>) => loader() }));
 
-import { agregarGastos, type RegistroFactura } from './route';
+import { loadAnalysisRows } from '@/lib/gestion-locales/analysis-store';
+import { signSession } from '@/lib/session';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import { GET, agregarGastos, type RegistroFactura } from './route';
 
 function factura(overrides: Partial<RegistroFactura>): RegistroFactura {
   return {
@@ -74,4 +81,73 @@ describe('agregarGastos', () => {
     const r = agregarGastos(gastos, 1, 2026);
     expect(r.gastosPorMes['2099-01']).toBeUndefined();
   });
+});
+
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
+
+async function previewRequest(role: 'admin' | 'local', sucursal?: string) {
+  const req = new NextRequest('http://127.0.0.1:3100/api/ventas');
+  req.cookies.set(SESSION_COOKIE, (await signSession({ role, sucursal, username: 'usuario-prueba' }))!);
+  return req;
+}
+
+function analysisEnvironment(nodeEnv = 'development') {
+  vi.stubEnv('NODE_ENV', nodeEnv);
+  vi.stubEnv('SESSION_SECRET', 'secreto-exclusivo-para-pruebas-ventas');
+  vi.stubEnv('GESTION_LOCALES_ENV', 'local-isolated');
+  vi.stubEnv('GESTION_LOCALES_STAGING_RELAY', '1');
+  vi.stubEnv('GESTION_LOCALES_ANALISIS_FICTICIO', '1');
+  vi.stubEnv('GESTION_LOCALES_CORTE_GASTOS', '{"la-reina":"2026-09-01","bilbao":"2026-09-03"}');
+  const origin = { id: 'factura-1', branch: 'la-reina', fecha_emision: '2026-09-04', tipo: 'GASTO',
+    total_factura: 1000000, proveedor: 'Factura de La Reina', medio_pago: 'Cheque', subtipo: 'Factura' } as const;
+  vi.mocked(loadAnalysisRows).mockResolvedValue({
+    invoices: [origin, { ...origin, id: 'factura-2', branch: 'bilbao', total_factura: 300000, proveedor: 'Factura de Bilbao' },
+      { ...origin, id: 'ingreso', tipo: 'INGRESO', total_factura: 10000 },
+      { ...origin, id: 'future', fecha_emision: '2099-11-22', total_factura: 1000 }],
+    transfers: [{ id: 'movimiento', origen: 'la-reina', destino: 'bilbao', fecha_imputacion: '2026-09-04', monto: 400000, factura_id: 'factura-1' }],
+  });
+}
+
+test('el tablero recibe gastos ajustados diarios y mensuales y conserva facturas, pagos y fecha de corte', async () => {
+  analysisEnvironment();
+  const res = await GET(await previewRequest('admin'));
+  expect(res.status).toBe(200);
+  const data = await res.json();
+  expect(data.gastosPorMes['2026-08']).toBe(370000);
+  expect(data.gastosPorMes['2026-09']).toBe(1300000);
+  expect(data.gastosPorMesSucursal['La Reina']['2026-09']).toBe(600000);
+  expect(data.finDeMes.gastosPorMesSucursal.Bilbao['2026-09']).toBe(700000);
+  expect(data.kpi.totalIngresos).toBe(10000);
+  expect(data.porMedioPago.Cheque).toBe(1670000);
+  expect(data.registrosDiariosGastos.filter((row: { origenDatos: string }) => row.origenDatos === 'traspaso'))
+    .toMatchObject([{ monto: 400000, proveedor: '' }, { monto: -400000, proveedor: '' }]);
+  expect(data.registrosDiariosGastos.some((row: { monto: number }) => row.monto === 10000)).toBe(false);
+  expect(data.ultimosRegistros.every((row: { origenDatos: string }) => row.origenDatos !== 'traspaso')).toBe(true);
+  expect(data.kpi.totalGastos).toBe(1670000);
+  expect(data.finDeMes.kpi.totalGastos).toBe(1671000);
+});
+
+test('la transición restringe la respuesta y la consulta a la sucursal de la sesión', async () => {
+  analysisEnvironment();
+  const req = await previewRequest('local', 'Bilbao');
+  const res = await GET(req);
+  expect(res.status).toBe(200);
+  expect(loadAnalysisRows).toHaveBeenCalledWith(req.cookies.get(SESSION_COOKIE)?.value, 'bilbao', '2026-09-03');
+  const body = await res.json();
+  expect(Object.keys(body.gastosPorMesSucursal)).toEqual(['Bilbao']);
+  expect(body.gastosPorMes['2026-09']).toBe(700000);
+  expect(body.registrosDiariosGastos.every((row: { sucursal: string }) => row.sucursal === 'Bilbao')).toBe(true);
+  expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+});
+
+test('mantiene el flujo histórico fuera de la vista aislada y reporta fallas al activarla', async () => {
+  analysisEnvironment('production');
+  expect(await (await GET(await previewRequest('admin'))).json()).toEqual({ ok: true, registros: [], kpi: null, chartData: [] });
+  expect(loadAnalysisRows).not.toHaveBeenCalled();
+
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.mocked(loadAnalysisRows).mockRejectedValueOnce(new Error('private payload'));
+  const failure = await GET(await previewRequest('admin'));
+  expect(failure.status).toBe(503);
+  expect(await failure.json()).toEqual({ ok: false, gastosEnTransicion: 'error', error: 'No se pudieron cargar los gastos de la transición.' });
 });
