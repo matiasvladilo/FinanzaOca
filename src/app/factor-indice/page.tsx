@@ -424,7 +424,7 @@ export default function FactorIndicePage() {
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────
-  if (ventasData?.gastosEnTransicion === 'error') return (
+  if (cierreCajaData?.ventasEnTransicion === 'error' || ventasData?.gastosEnTransicion === 'error') return (
     <>
       <Header />
       <main className="px-3 py-4 sm:px-6"><AnalysisTransitionNotice status="error" /></main>

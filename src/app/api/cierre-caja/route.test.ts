@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { SessionUser } from '@/lib/auth';
 import { clearCache } from '@/lib/data/cache';
 import { readSheet } from '@/lib/google-sheets';
+import { loadCashAnalysisRows } from '@/lib/gestion-locales/analysis-store';
 import { signSession } from '@/lib/session';
 import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
 import { GET } from './route';
@@ -15,6 +16,7 @@ vi.mock('@/lib/google-sheets', () => ({
     ['04/09/2026', '600', '300', '100', '1000'],
   ]),
 }));
+vi.mock('@/lib/gestion-locales/analysis-store', () => ({ loadCashAnalysisRows: vi.fn() }));
 
 const admin: SessionUser = { username: 'admin-prueba', role: 'admin' };
 
@@ -27,6 +29,12 @@ beforeEach(() => {
   vi.stubEnv('SESSION_SECRET', 'secreto-exclusivo-para-pruebas-cierre-caja');
   vi.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
   vi.clearAllMocks();
+  vi.mocked(loadCashAnalysisRows).mockResolvedValue([
+    { id: 'cierre-la-reina', branch: 'la-reina', fecha: '2026-09-04', efectivo: 0, tarjetas: 2_000_000, transferencias: 0, total_ventas: 2_000_000 },
+    { id: 'cierre-bilbao', branch: 'bilbao', fecha: '2026-09-04', efectivo: 0, tarjetas: 1_000_000, transferencias: 0, total_ventas: 1_000_000 },
+    { id: 'cierre-anterior', branch: 'bilbao', fecha: '2026-09-02', efectivo: 0, tarjetas: 5_000_000, transferencias: 0, total_ventas: 5_000_000 },
+    { id: 'cierre-puente', branch: 'pt', fecha: '2026-09-04', efectivo: 0, tarjetas: 5_000_000, transferencias: 0, total_ventas: 5_000_000 },
+  ]);
   clearCache();
 });
 
@@ -62,8 +70,9 @@ test('agrega el cierre de agosto y septiembre para todas las sucursales del admi
   });
   expect(data.registrosDiarios).toHaveLength(4);
   expect(data.registrosDiarios).toEqual(expect.arrayContaining([
-    expect.objectContaining({ local: 'La Reina', fecha: '2026-09-04', ventas: 2_000_000 }),
-    expect.objectContaining({ local: 'Bilbao', fecha: '2026-09-04', ventas: 1_000_000 }),
+    expect.objectContaining({ local: 'La Reina', fecha: '2026-09-04', ventas: 2_000_000, origenDatos: 'supabase' }),
+    expect.objectContaining({ local: 'Bilbao', fecha: '2026-09-04', ventas: 1_000_000, origenDatos: 'supabase' }),
+    expect.objectContaining({ local: 'Bilbao', fecha: '2026-08-31', ventas: 600_000, origenDatos: 'sheets' }),
   ]));
   expect(readSheet).not.toHaveBeenCalled();
 });
@@ -91,6 +100,15 @@ test('rechaza sesiones locales sin una sucursal reconocida', async () => {
   const res = await GET(await request({ username: 'local-prueba', role: 'local', sucursal: 'desconocida' }));
   expect(res.status).toBe(403);
   expect(readSheet).not.toHaveBeenCalled();
+});
+
+test('la vista señala una falla de lectura y no presenta cifras parciales', async () => {
+  vi.mocked(loadCashAnalysisRows).mockRejectedValueOnce(new Error('interno'));
+  const res = await GET(await request(admin));
+  expect(res.status).toBe(503);
+  expect(await res.json()).toEqual({
+    ok: false, ventasEnTransicion: 'error', error: 'No se pudieron cargar los cierres de la transición.',
+  });
 });
 
 test.each([

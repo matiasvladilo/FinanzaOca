@@ -1,0 +1,79 @@
+// @vitest-environment node
+import { NextRequest } from 'next/server';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { SessionUser } from '@/lib/auth';
+import { signSession } from '@/lib/session';
+import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
+import { GET, POST } from './route';
+
+vi.mock('server-only', () => ({}));
+const operations = vi.hoisted(() => ({ list: vi.fn(), insert: vi.fn() }));
+vi.mock('@/lib/gestion-locales/cash-store', () => ({ openCashStore: vi.fn(() => operations) }));
+
+const admin: SessionUser = { role: 'admin', username: 'admin-prueba' };
+const bilbao: SessionUser = { role: 'local', username: 'local-prueba', sucursal: 'Bilbao' };
+const draft = {
+  requestId: '56166200-942b-4fd5-9f73-3312a7950111',
+  fecha: '2026-09-04', responsable: ' Responsable de prueba ',
+  efectivo: 300000, tarjetas: 600000, transferencias: 100000,
+};
+
+beforeEach(() => {
+  vi.stubEnv('SESSION_SECRET', 'secreto-exclusivo-para-pruebas-cierre');
+  vi.clearAllMocks();
+  operations.list.mockResolvedValue([]);
+  operations.insert.mockResolvedValue('cierre-prueba');
+});
+afterEach(() => vi.unstubAllEnvs());
+
+async function request(user?: SessionUser, query = '', body?: object) {
+  const req = new NextRequest('http://127.0.0.1:3100/api/gestion-locales/cierre-caja' + query, body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : undefined);
+  if (user) req.cookies.set(SESSION_COOKIE, (await signSession(user))!);
+  req.cookies.set(SESSION_UI_COOKIE, JSON.stringify(admin));
+  return req;
+}
+
+test('requiere una sesión verificada para consultar o registrar', async () => {
+  expect((await GET(await request())).status).toBe(401);
+  expect((await POST(await request(undefined, '', draft))).status).toBe(401);
+  expect(operations.list).not.toHaveBeenCalled();
+  expect(operations.insert).not.toHaveBeenCalled();
+});
+
+test('consulta por sucursal y mes con paginación dentro del alcance', async () => {
+  expect((await GET(await request(bilbao, '?sucursal=PT'))).status).toBe(403);
+  expect((await GET(await request(admin, '?mes=2026-13'))).status).toBe(400);
+  expect(operations.list).not.toHaveBeenCalled();
+  operations.list.mockResolvedValueOnce(Array.from({ length: 51 }, (_, id) => ({ id })));
+  const local = await GET(await request(bilbao, '?mes=2026-09&pagina=2'));
+  expect(local.status).toBe(200);
+  const result = await local.json();
+  expect(result.cierres).toHaveLength(50);
+  expect(result.hayMas).toBe(true);
+  expect(operations.list).toHaveBeenCalledWith('bilbao', '2026-09', 2);
+  expect((await GET(await request(admin, '?sucursal=La+Reina'))).status).toBe(200);
+  expect(operations.list).toHaveBeenLastCalledWith('la-reina', null, 1);
+});
+
+test('toma datos validados y descarta total, mes y actor del cliente', async () => {
+  expect((await POST(await request(bilbao, '', { ...draft, sucursal: 'PT' }))).status).toBe(403);
+  expect((await POST(await request(admin, '', draft))).status).toBe(400);
+  expect(operations.insert).not.toHaveBeenCalled();
+  const response = await POST(await request(bilbao, '', { ...draft, totalVentas: 123, mes: 1, creadoPor: 'otro' }));
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual({ id: 'cierre-prueba' });
+  expect(operations.insert).toHaveBeenCalledWith({ ...draft, sucursal: 'bilbao', responsable: 'Responsable de prueba' });
+});
+
+test('admite un día en cero y rechaza valores negativos, decimales o fechas inválidas', async () => {
+  for (const fields of [
+    { efectivo: '-1' }, { tarjetas: -1 }, { transferencias: 1.12 }, { fecha: '2026-02-30' }, { fecha: '2099-01-01' },
+    { efectivo: Number.MAX_SAFE_INTEGER }, { responsable: '   ' },
+  ]) {
+    expect((await POST(await request(bilbao, '', { ...draft, ...fields }))).status).toBe(400);
+  }
+  expect(operations.insert).not.toHaveBeenCalled();
+  expect((await POST(await request(bilbao, '', { ...draft, efectivo: 0, tarjetas: 0, transferencias: 0 }))).status).toBe(201);
+});

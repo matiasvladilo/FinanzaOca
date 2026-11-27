@@ -13,6 +13,10 @@ import { parseMonto, parseFecha, getMesLabel, findHeader } from '@/lib/data/pars
 import { withCacheSWR } from '@/lib/data/cache';
 import { getRecordsActor, normalizeBranch } from '@/lib/gestion-locales/authorization';
 import { usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { cutoverFor, financialBranchName, parseExpenseCutovers, type ExpenseCutovers } from '@/lib/gestion-locales/analysis-merge';
+import { loadCashAnalysisRows } from '@/lib/gestion-locales/analysis-store';
+import type { RecordsBranch } from '@/lib/gestion-locales/invoice-contract';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
 
 const CACHE_KEY = 'cierre-caja-v3';
 const cierresFicticios = [
@@ -104,7 +108,12 @@ async function fetchCierreCajaRaw() {
   return agregarCierreCaja(registros);
 }
 
-function agregarCierreCaja(registros: Awaited<ReturnType<typeof fetchLocalCierreCaja>>) {
+type CierreParaAnalisis = Omit<Awaited<ReturnType<typeof fetchLocalCierreCaja>>[number], 'id'> & {
+  id: number | string;
+  origenDatos?: 'sheets' | 'supabase';
+};
+
+function agregarCierreCaja(registros: CierreParaAnalisis[]) {
   if (registros.length === 0) return null;
 
   // ── KPI global ──────────────────────────────────────────────────────────
@@ -181,6 +190,7 @@ function agregarCierreCaja(registros: Awaited<ReturnType<typeof fetchLocalCierre
       efectivo: r.efectivo,
       tarjeta:  r.tarjeta,
       transf:   r.transf,
+      ...(r.origenDatos ? { origenDatos: r.origenDatos } : {}),
     }));
 
   return {
@@ -195,9 +205,39 @@ function agregarCierreCaja(registros: Awaited<ReturnType<typeof fetchLocalCierre
   };
 }
 
+async function previewCashData(session: string | undefined, scope: RecordsBranch | null, cutovers: ExpenseCutovers) {
+  const minDate = scope ? cutoverFor(scope, cutovers) : Object.values(cutovers).sort()[0];
+  const recorded = minDate ? await loadCashAnalysisRows(session, scope, minDate) : [];
+  const rows: CierreParaAnalisis[] = [];
+  for (const [index, [local, fecha, totalVenta]] of cierresFicticios.entries()) {
+    const branch = normalizeBranch(local);
+    if (scope && branch !== scope) continue;
+    const { iso, mes, anio } = parseFecha(fecha);
+    const cutoff = cutoverFor(branch, cutovers);
+    if (cutoff && iso >= cutoff) continue;
+    rows.push({
+      id: index + 1, local, fecha, fechaISO: iso, mes, anio,
+      efectivo: 0, tarjeta: totalVenta, transf: 0, totalVenta, origenDatos: 'sheets',
+    });
+  }
+  for (const record of recorded) {
+    if (scope && record.branch !== scope) continue;
+    const cutoff = cutoverFor(record.branch, cutovers);
+    const local = financialBranchName(record.branch);
+    if (!cutoff || !local || record.fecha < cutoff) continue;
+    const [year, month, day] = record.fecha.split('-');
+    rows.push({
+      id: record.id, local, fecha: `${day}/${month}/${year}`, fechaISO: record.fecha,
+      mes: Number(month), anio: Number(year), efectivo: record.efectivo, tarjeta: record.tarjetas,
+      transf: record.transferencias, totalVenta: record.total_ventas, origenDatos: 'supabase',
+    });
+  }
+  return agregarCierreCaja(rows.sort((a, b) => a.fechaISO.localeCompare(b.fechaISO)));
+}
+
 export async function GET(req: NextRequest) {
+  const preview = usesAnalysisFixtures();
   try {
-    const preview = usesAnalysisFixtures();
     let data: Awaited<ReturnType<typeof fetchCierreCajaData>>;
     if (preview) {
       const auth = await requireAuth(req);
@@ -205,16 +245,9 @@ export async function GET(req: NextRequest) {
       const actor = getRecordsActor(auth.user);
       if (!actor) return NextResponse.json({ ok: false, error: 'Acceso denegado' }, { status: 403 });
 
-      const registros = cierresFicticios
-        .filter(([local]) => actor.role === 'admin' || normalizeBranch(local) === actor.branch)
-        .map(([local, fecha, totalVenta], index) => {
-          const { iso, mes, anio } = parseFecha(fecha);
-          return {
-            id: index + 1, local, fecha, fechaISO: iso, mes, anio,
-            efectivo: 0, tarjeta: totalVenta, transf: 0, totalVenta,
-          };
-        });
-      data = agregarCierreCaja(registros);
+      const cutovers = parseExpenseCutovers(process.env.GESTION_LOCALES_CORTE_GASTOS);
+      if (!cutovers) throw new Error('Falta la fecha de corte.');
+      data = await previewCashData(req.cookies.get(SESSION_COOKIE)?.value, actor.role === 'local' ? actor.branch : null, cutovers);
     } else {
       data = await fetchCierreCajaData();
     }
@@ -229,6 +262,9 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, ...data }, responseInit);
   } catch (error: unknown) {
+    if (preview) return NextResponse.json({
+      ok: false, ventasEnTransicion: 'error', error: 'No se pudieron cargar los cierres de la transición.',
+    }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
     const message = error instanceof Error ? error.message : 'Error desconocido';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

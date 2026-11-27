@@ -251,7 +251,7 @@ Ambas fuentes deben consolidarse mediante una capa de normalización que:
 - no modifique las planillas históricas de producción;
 - no aplique retroactivamente la nueva fórmula de traspasos a períodos históricos ya ajustados manualmente.
 
-En la vista aislada de Análisis, cada local con corte configurado toma las facturas de Sheets anteriores al corte y las de Supabase desde ese día, inclusive. Las facturas nuevas clasificadas como ingreso se informan como ingresos de Facturas. Las ventas de los indicadores siguen leyéndose de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
+En la vista aislada de Análisis, cada local con corte configurado toma las facturas y los cierres de la demostración de Sheets anteriores al corte. Desde ese día, inclusive, toma los registros de Supabase staging. Las facturas nuevas clasificadas como ingreso se informan como ingresos de Facturas. Las ventas de los indicadores provienen de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
 
 La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina` y `bilbao`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
 
@@ -382,7 +382,13 @@ Campos base:
 - total de ventas;
 - mes.
 
-El total se calcula automáticamente. Antes de cerrar el modelo definitivo se deben revisar las particularidades de cada sucursal y el parser existente.
+El formulario de Cierre de Caja está disponible en el entorno aislado. Se admite un cierre por sucursal y día, incluidos los días sin ventas. Efectivo final, tarjetas y transferencias se registran en pesos chilenos enteros y no negativos. Supabase calcula la suma y el mes a partir de los datos guardados.
+
+La sesión existente identifica al actor de auditoría. El responsable se prellena a partir de la sesión y se puede editar. El alta y su evento de auditoría se guardan juntos, con bloqueo de períodos cerrados y protección contra duplicados por sucursal y fecha. Repetir el mismo envío devuelve el cierre original.
+
+El administrador registra y consulta cierres de todas las sucursales. El usuario de local opera en su sucursal asignada. El servidor y las políticas de Supabase aplican este alcance. El historial de cierres permite filtrar por mes y por sucursal según rol.
+
+El tablero, Ventas y Factor Índice de la vista aislada incorporan los cierres de staging para La Reina y Bilbao desde sus cortes de prueba. El registro admite todas las sucursales existentes. Las sucursales sin corte conservan la lectura histórica en Análisis. [Datos para repetir la demostración](superpowers/plans/2026-11-27-gestion-locales-cierre-caja.md)
 
 ## 11. Merma
 

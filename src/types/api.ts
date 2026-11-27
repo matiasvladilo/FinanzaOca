@@ -38,6 +38,7 @@ export interface MedioPago {
 
 export interface CierreCajaResponse {
   ok: boolean;
+  ventasEnTransicion?: 'error';
   kpi: CierreCajaKPI | null;
   chartData: CierreCajaChartPoint[];
   porLocal: Record<string, LocalSlice>;

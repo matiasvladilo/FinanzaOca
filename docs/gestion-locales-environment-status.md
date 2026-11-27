@@ -48,5 +48,7 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Implementar correcciones, anulaciones, restauración, historial y reglas por período en Facturas. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-facturas-acciones.md)
 - [x] Implementar Traspasos Financieros, reservas de Facturas y ajustes por mes y sucursal en staging. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-traspasos.md)
 - [x] Integrar los ajustes confirmados en el tablero, Ventas y Factor Índice de localhost con corte por sucursal. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-indicadores.md)
+- [x] Implementar Cierre de Caja en staging e integrar sus ventas a los indicadores de prueba. [Plan y verificación](superpowers/plans/2026-11-27-gestion-locales-cierre-caja.md)
+- [ ] Implementar Merma.
+- [ ] Implementar Historial general.
 - [ ] Preparar el adaptador de Producción y los informes automáticos para la transición de fuentes.
-- [ ] Implementar Cierre de Caja, Merma e Historial general.

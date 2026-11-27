@@ -5,7 +5,7 @@ export default function AnalysisTransitionNotice({ status }: { status?: GastosEn
   if (status === 'error') return (
     <p role="alert" className="flex items-start gap-2 rounded-xl border border-[var(--risk-border)] bg-[var(--card)] px-3.5 py-3 text-sm text-[var(--risk-text)]">
       <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      Los gastos de la transición no están disponibles. Vuelve a cargar la página para reintentar.
+      Las cifras de la transición no están disponibles. Vuelve a cargar la página para reintentar.
     </p>
   );
   if (status === 'prueba') return (

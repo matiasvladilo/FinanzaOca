@@ -50,7 +50,7 @@ async function loadStagingAccess() {
 
 let stagingAccess: ReturnType<typeof loadStagingAccess> | undefined;
 
-export async function openRecordsRelay(session: string | undefined, resource: '/facturas' | '/traspasos') {
+export async function openRecordsRelay(session: string | undefined, resource: '/facturas' | '/traspasos' | '/cierres') {
   if (process.env.NODE_ENV !== 'development' || process.env.GESTION_LOCALES_ENV !== 'local-isolated'
     || process.env.GESTION_LOCALES_STAGING_RELAY !== '1') {
     throw new RecordsStoreError('unavailable');

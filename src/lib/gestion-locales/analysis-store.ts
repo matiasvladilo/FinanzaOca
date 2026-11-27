@@ -23,12 +23,22 @@ export type AnalysisTransfer = {
   factura_id: string | null;
 };
 
+type AnalysisCash = {
+  id: string;
+  branch: RecordsBranch;
+  fecha: string;
+  efectivo: number;
+  tarjetas: number;
+  transferencias: number;
+  total_ventas: number;
+};
+
 const PAGE_SIZE = 500;
 const MAX_PAGES = 100;
 
 async function readAllRows<T extends { id: string }>(
   session: string | undefined,
-  resource: '/facturas' | '/traspasos',
+  resource: '/facturas' | '/traspasos' | '/cierres',
   filters: Record<string, string>,
 ): Promise<T[]> {
   const { readRows } = await openRecordsRelay(session, resource);
@@ -52,6 +62,14 @@ async function readAllRows<T extends { id: string }>(
   }
 
   throw new RecordsStoreError('upstream');
+}
+
+export function loadCashAnalysisRows(session: string | undefined, branch: RecordsBranch | null, minDate: string) {
+  return readAllRows<AnalysisCash>(session, '/cierres', {
+    select: 'id,branch,fecha,efectivo,tarjetas,transferencias,total_ventas',
+    fecha: `gte.${minDate}`,
+    ...(branch ? { branch: `eq.${branch}` } : {}),
+  });
 }
 
 export async function loadAnalysisRows(

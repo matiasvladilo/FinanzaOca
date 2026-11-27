@@ -8,7 +8,6 @@ import { requireAreaSession } from '@/lib/session-page';
 export const metadata = { title: 'Ingreso de registros | FinanzasOca' };
 
 const modules = [
-  { title: 'Cierre de caja', icon: ClipboardList },
   { title: 'Merma', icon: Trash2 },
   { title: 'Historial', icon: History },
 ];
@@ -59,6 +58,22 @@ export default async function RegistrosPage() {
           <div className="min-w-0 flex-1">
             <h2 id="registros-traspasos-titulo" className="text-base font-bold">Traspasos financieros</h2>
             <p id="registros-traspasos-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Redistribuye y revisa gastos entre sucursales.</p>
+          </div>
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
+        </Link>
+        <Link
+          href="/registros/cierre-caja"
+          prefetch={false}
+          aria-labelledby="registros-cierre-titulo"
+          aria-describedby="registros-cierre-descripcion"
+          className="mb-4 flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
+            <ClipboardList aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="registros-cierre-titulo" className="text-base font-bold">Cierre de caja</h2>
+            <p id="registros-cierre-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Registra las ventas del día y consulta los cierres por sucursal.</p>
           </div>
           <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
         </Link>

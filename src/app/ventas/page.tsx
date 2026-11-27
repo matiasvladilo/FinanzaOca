@@ -743,7 +743,7 @@ export default function VentasPage() {
       fetch('/api/ventas').then(r => r.json()),
     ])
       .then(([caja, facturas]) => {
-        setGastosEnTransicion(facturas.gastosEnTransicion);
+        setGastosEnTransicion(caja.ventasEnTransicion ?? facturas.gastosEnTransicion);
         if (caja.ok) {
           setRawLocalMes(caja.porLocalMes ?? {});
           setRawDiasCaja(caja.registrosDiarios ?? []);

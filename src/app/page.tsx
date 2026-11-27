@@ -595,7 +595,7 @@ export default function DashboardPage() {
     ? ((activeData.totalGastos - computedComp.totalGastos) / computedComp.totalGastos) * 100 : null;
   const compLabel = mesComp ? `vs ${mesLabel(mesComp)}` : '';
 
-  if (vData?.gastosEnTransicion === 'error') return (
+  if (ccData?.ventasEnTransicion === 'error' || vData?.gastosEnTransicion === 'error') return (
     <>
       <Header />
       <main className="px-3 py-4 sm:px-6"><AnalysisTransitionNotice status="error" /></main>

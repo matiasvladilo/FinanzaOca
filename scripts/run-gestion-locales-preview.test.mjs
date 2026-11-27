@@ -173,6 +173,8 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['GET', '/traspasos/ajustes?select=sucursal', '/rest/v1/gestion_locales_traspaso_resumen?select=sucursal'],
     ['POST', '/traspasos/crear', '/rest/v1/rpc/gestion_locales_traspaso_crear'],
     ['POST', '/traspasos/accion', '/rest/v1/rpc/gestion_locales_traspaso_accion'],
+    ['GET', '/cierres?select=fecha', '/rest/v1/gestion_locales_cierres_caja?select=fecha'],
+    ['POST', '/cierres/crear', '/rest/v1/rpc/gestion_locales_cierre_caja_crear'],
   ]) {
     const fetchImpl = async (target, options) => {
       assert.equal(target, 'https://mjvauumikbzgensszcuj.supabase.co' + endpoint);
@@ -191,6 +193,9 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['GET', '/facturas/../periodos', 404],
     ['POST', '/traspasos', 405],
     ['GET', '/traspasos/crear', 405],
+    ['POST', '/cierres', 405],
+    ['POST', '/cierres/crear?select=*', 404],
+    ['GET', '/cierres/crear', 405],
   ]) {
     assert.equal((await forwardInvoiceRequest(request({ method, url }), { fetchImpl: unexpectedFetch })).status, status);
   }

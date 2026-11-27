@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadAnalysisRows, type AnalysisInvoice, type AnalysisTransfer } from './analysis-store';
+import { loadAnalysisRows, loadCashAnalysisRows, type AnalysisInvoice, type AnalysisTransfer } from './analysis-store';
 import { openRecordsRelay } from './records-staging';
 
 vi.mock('server-only', () => ({}));
@@ -10,6 +10,7 @@ vi.mock('./records-staging', async (importOriginal) => ({
 
 const readInvoices = vi.fn();
 const readTransfers = vi.fn();
+const readCash = vi.fn();
 
 const invoice: AnalysisInvoice = {
   id: '00000000-0000-4000-8000-000000000001', branch: 'pv', fecha_emision: '2026-07-01',
@@ -24,9 +25,19 @@ const transfer: AnalysisTransfer = {
 beforeEach(() => {
   readInvoices.mockReset().mockResolvedValue([]);
   readTransfers.mockReset().mockResolvedValue([]);
+  readCash.mockReset().mockResolvedValue([]);
   vi.mocked(openRecordsRelay).mockReset().mockImplementation(async (_session, resource) => ({
-    call: vi.fn(), readRows: resource === '/facturas' ? readInvoices : readTransfers,
+    call: vi.fn(), readRows: resource === '/facturas' ? readInvoices : resource === '/traspasos' ? readTransfers : readCash,
   }));
+});
+
+it('lee únicamente los campos financieros de los cierres para la sucursal desde su corte', async () => {
+  await loadCashAnalysisRows('session', 'bilbao', '2026-09-03');
+  expect(openRecordsRelay).toHaveBeenCalledWith('session', '/cierres');
+  expect(Object.fromEntries(readCash.mock.calls[0][1])).toMatchObject({
+    branch: 'eq.bilbao', fecha: 'gte.2026-09-03', order: 'id.asc',
+    select: 'id,branch,fecha,efectivo,tarjetas,transferencias,total_ventas',
+  });
 });
 
 describe('loadAnalysisRows', () => {

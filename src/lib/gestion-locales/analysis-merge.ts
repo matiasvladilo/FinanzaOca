@@ -28,6 +28,9 @@ export function cutoverFor(branch: string | undefined, cutovers: ExpenseCutovers
   return isExpenseBranch(branch) ? cutovers[branch] : undefined;
 }
 
+export function financialBranchName(branch: RecordsBranch) {
+  return isExpenseBranch(branch) ? expenseBranchNames[branch] : undefined;
+}
 function dateFields(fecha: string) {
   return { fecha, mes: Number(fecha.slice(5, 7)), anio: Number(fecha.slice(0, 4)) };
 }

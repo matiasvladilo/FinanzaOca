@@ -22,6 +22,8 @@ const routes = new Map([
   ['/traspasos/ajustes', { resource: 'gestion_locales_traspaso_resumen', methods: ['GET'], allowQuery: true }],
   ['/traspasos/crear', { resource: 'rpc/gestion_locales_traspaso_crear', methods: ['POST'], allowQuery: false }],
   ['/traspasos/accion', { resource: 'rpc/gestion_locales_traspaso_accion', methods: ['POST'], allowQuery: false }],
+  ['/cierres', { resource: 'gestion_locales_cierres_caja', methods: ['GET'], allowQuery: true }],
+  ['/cierres/crear', { resource: 'rpc/gestion_locales_cierre_caja_crear', methods: ['POST'], allowQuery: false }],
 ]);
 const maximumBodyBytes = 24 * 1024;
 const upstreamTimeoutMilliseconds = 15_000;
@@ -110,7 +112,7 @@ export async function forwardInvoiceRequest(request, { fetchImpl = fetch, signal
   if (onlyHeader(headersDistinct, 'host') !== `${localHost}:${relayPort}`) {
     return relayError(400, 'invalid_host');
   }
-  const target = /^(\/(?:facturas|traspasos)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
+  const target = /^(\/(?:facturas|traspasos|cierres)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
   const route = target ? routes.get(target[1]) : undefined;
   if (!route || (target[2] && !route.allowQuery)) {
     return relayError(404, 'invalid_path');
