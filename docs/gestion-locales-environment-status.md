@@ -49,6 +49,10 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Implementar Traspasos Financieros, reservas de Facturas y ajustes por mes y sucursal en staging. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-traspasos.md)
 - [x] Integrar los ajustes confirmados en el tablero, Ventas y Factor Índice de localhost con corte por sucursal. [Plan y verificación](superpowers/plans/2026-11-26-gestion-locales-indicadores.md)
 - [x] Implementar Cierre de Caja en staging e integrar sus ventas a los indicadores de prueba. [Plan y verificación](superpowers/plans/2026-11-27-gestion-locales-cierre-caja.md)
-- [ ] Implementar Merma.
-- [ ] Implementar Historial general.
-- [ ] Preparar el adaptador de Producción y los informes automáticos para la transición de fuentes.
+- [x] Implementar Merma y las acciones auditadas de Merma y Cierre de Caja.
+- [x] Implementar Historial general con alcance por rol, sucursal y participación.
+- [x] Integrar Producción y los informes en la vista aislada de transición. [Datos y verificación](superpowers/plans/2026-11-27-gestion-locales-cierre-mvp.md)
+- [x] Probar los flujos en localhost con las cuentas existentes y verificar permisos y cálculos en Supabase staging.
+- [ ] Antes de un despliegue, confirmar cortes reales, fuentes de Producción, compilación de despliegue y configuración de envíos.
+
+El lanzador de pruebas sirve la aplicación en el puerto 3100 y conecta solamente con `gestion-locales-staging`. El entorno quedó disponible para revisión local.

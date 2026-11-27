@@ -253,7 +253,11 @@ Ambas fuentes deben consolidarse mediante una capa de normalización que:
 
 En la vista aislada de Análisis, cada local con corte configurado toma las facturas y los cierres de la demostración de Sheets anteriores al corte. Desde ese día, inclusive, toma los registros de Supabase staging. Las facturas nuevas clasificadas como ingreso se informan como ingresos de Facturas. Las ventas de los indicadores provienen de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
 
-La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina` y `bilbao`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
+La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina`, `bilbao` y `produccion`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y Producción, y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
+
+El análisis de Producción conserva su agregado propio. En staging combina el costo histórico ficticio con facturas, mermas y el lado correspondiente de los traspasos confirmados. Las ventas de ConectOca y Pan Externo se simulan y se identifican en pantalla. El perfil existente de Producción recibe un permiso de lectura de corta duración, limitado al análisis de su sucursal.
+
+La vista previa de informes reutiliza los cierres, gastos, mermas y ajustes de staging. El cron de prueba genera el informe correspondiente al período sin llamar a servicios externos. Los envíos, el análisis externo y los cambios de configuración de correo están deshabilitados en el entorno aislado.
 
 Planillas identificadas:
 
@@ -388,6 +392,8 @@ La sesión existente identifica al actor de auditoría. El responsable se prelle
 
 El administrador registra y consulta cierres de todas las sucursales. El usuario de local opera en su sucursal asignada. El servidor y las políticas de Supabase aplican este alcance. El historial de cierres permite filtrar por mes y por sucursal según rol.
 
+Los usuarios de local pueden solicitar una corrección o anulación. El administrador puede corregir, anular, restaurar o rechazar una solicitud con un motivo registrado. La revisión exige partir de la versión vigente. Los cierres anulados se conservan en el historial y salen de los indicadores de staging hasta que se restauran.
+
 El tablero, Ventas y Factor Índice de la vista aislada incorporan los cierres de staging para La Reina y Bilbao desde sus cortes de prueba. El registro admite todas las sucursales existentes. Las sucursales sin corte conservan la lectura histórica en Análisis. [Datos para repetir la demostración](superpowers/plans/2026-11-27-gestion-locales-cierre-caja.md)
 
 ## 11. Merma
@@ -401,16 +407,17 @@ Campos base:
 - mes;
 - local asociado.
 
-Debe mantener compatibilidad con los indicadores actuales y aplicar el alcance de sucursal en servidor y RLS.
+El alta registra montos positivos en pesos chilenos enteros. Se ingresa el tipo como texto para conservar las categorías de las planillas. La base calcula el mes desde la fecha. Una repetición del mismo envío conserva su identificador.
+
+La sucursal asignada limita las consultas y solicitudes de los usuarios de local. El administrador puede corregir, anular, restaurar o rechazar solicitudes. Las transiciones conservan estado, actor, motivo y valores anterior y nuevo. El servidor y Supabase aplican el alcance y el bloqueo de períodos.
+
+El indicador de Merma de la vista aislada lee la demostración histórica hasta el corte y los registros vigentes de Supabase a partir del corte. Conserva la normalización de tipos y retiros corporativos que usa el indicador existente.
 
 ## 12. Historial
 
-El Historial es una vista de auditoría, no una tabla editable libremente.
+El Historial reúne los eventos de Facturas, Traspasos Financieros, Cierre de Caja, Merma y períodos. La vista de solo lectura hereda las políticas RLS de las tablas de eventos. Los filtros se aplican en el servidor y admiten módulo, fecha del evento en Chile, sucursal, usuario, estado y acción. El detalle muestra el motivo y los valores auditados.
 
-- El administrador consulta todas las sucursales.
-- El usuario local consulta los registros de su sucursal y los traspasos en los que participa.
-- Debe permitir filtrar por módulo, fecha, sucursal, actor, estado y tipo de cambio.
-- No debe revelar registros de otra sucursal mediante búsquedas, conteos, exportaciones o identificadores predecibles.
+El administrador consulta todas las sucursales y los eventos de períodos. El usuario de local consulta los eventos de su sucursal y de los traspasos donde figura como origen o destino.
 
 ## 13. Diseño visual
 

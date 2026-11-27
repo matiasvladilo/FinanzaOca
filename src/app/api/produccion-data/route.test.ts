@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 
 // route.ts importa '@/lib/google-sheets' (tira 'server-only' bajo vitest) y
 // clientes Supabase — se mockean para poder importar calcularVentasPorMes sin
@@ -10,9 +11,95 @@ vi.mock('@/lib/google-sheets', () => ({
 vi.mock('@/lib/supabase', () => ({ getSupabaseClient: vi.fn() }));
 vi.mock('@/lib/supabase-controlpan', () => ({ getControlPanClient: vi.fn() }));
 vi.mock('@/lib/auth-api', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/lib/gestion-locales/analysis-store', () => ({
+  loadAnalysisRows: vi.fn(), loadMermaAnalysisRows: vi.fn(),
+}));
+vi.mock('server-only', () => ({}));
 
-import { calcularVentasPorMes, fetchControlPan } from './route';
+import { calcularVentasPorMes, fetchControlPan, fetchProduccionForReport, GET } from './route';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
+import { getSupabaseClient } from '@/lib/supabase';
+import { requireAuth } from '@/lib/auth-api';
+import { readSheet } from '@/lib/google-sheets';
+import { loadAnalysisRows, loadMermaAnalysisRows } from '@/lib/gestion-locales/analysis-store';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+function previewRequest(query: string) {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('GESTION_LOCALES_ENV', 'local-isolated');
+  vi.stubEnv('GESTION_LOCALES_STAGING_RELAY', '1');
+  vi.stubEnv('GESTION_LOCALES_ANALISIS_FICTICIO', '1');
+  vi.stubEnv('GESTION_LOCALES_CORTE_GASTOS', '{"produccion":"2026-09-01","bilbao":"2026-09-01"}');
+  vi.mocked(requireAuth).mockResolvedValue({ user: { username: 'admin-test', role: 'admin' } });
+  vi.mocked(loadAnalysisRows).mockResolvedValue({
+    invoices: [{ id: 'factura-prod', branch: 'produccion', fecha_emision: '2026-09-04', tipo: 'GASTO', proveedor: 'Amasadora',
+      total_factura: 150000, medio_pago: null, subtipo: 'Factura' }],
+    transfers: [{ id: 'traspaso-prod', origen: 'produccion', destino: 'bilbao', fecha_imputacion: '2026-09-05', monto: 50000, factura_id: 'factura-prod' }],
+  });
+  vi.mocked(loadMermaAnalysisRows).mockResolvedValue([
+    { id: 'merma-prod', branch: 'produccion', fecha: '2026-09-05', monto: 20000, producto: 'Marraqueta', tipo: 'Panadería' },
+  ]);
+  const req = new NextRequest(`http://127.0.0.1:3100/api/produccion-data?${query}`);
+  req.cookies.set(SESSION_COOKIE, 'sesion-admin');
+  return req;
+}
+
+test('Producción preview combines staged expenses and waste with labeled synthetic revenue', async () => {
+  const req = previewRequest('fechaDesde=2026-09-01&fechaHasta=2026-09-30');
+  const result = await GET(req);
+
+  expect(result.status).toBe(200);
+  expect(result.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(await result.json()).toMatchObject({
+    origenVentas: 'ficticio',
+    kpi: { totalCostos: 100000, totalMerma: 20000, totalVentas: 1180000, rentabilidad: 90 },
+    gastosPorMes: [{ key: '2026-09', monto: 100000 }],
+    topProveedoresProd: [{ nombre: 'Amasadora', monto: 150000 }],
+  });
+  expect(loadAnalysisRows).toHaveBeenCalledWith('sesion-admin', 'produccion', '2026-09-01', false);
+  expect(loadMermaAnalysisRows).toHaveBeenCalledWith('sesion-admin', 'produccion', '2026-09-01', false);
+  expect(readSheet).not.toHaveBeenCalled();
+  expect(getSupabaseClient).not.toHaveBeenCalled();
+  expect(getControlPanClient).not.toHaveBeenCalled();
+});
+
+test('Producción preview protects the lightweight months endpoint and avoids legacy I/O', async () => {
+  const req = previewRequest('soloMeses=1');
+  vi.mocked(requireAuth).mockResolvedValueOnce({ user: { username: 'local-test', role: 'local', sucursal: 'Bilbao' } });
+
+  expect((await GET(req)).status).toBe(403);
+  expect(loadAnalysisRows).not.toHaveBeenCalled();
+  expect(await (await GET(req)).json()).toMatchObject({ ok: true, meses: expect.arrayContaining(['2026-09']), origenVentas: 'ficticio' });
+  expect(getSupabaseClient).not.toHaveBeenCalled();
+});
+
+test('la cuenta de Producción consulta con el permiso de solo lectura para su sucursal', async () => {
+  const req = previewRequest('fechaDesde=2026-09-01&fechaHasta=2026-09-30');
+  vi.mocked(requireAuth).mockResolvedValueOnce({ user: { username: 'produccion-test', role: 'produccion' } });
+
+  expect((await GET(req)).status).toBe(200);
+  expect(loadAnalysisRows).toHaveBeenCalledWith('sesion-admin', 'produccion', '2026-09-01', true);
+  expect(loadMermaAnalysisRows).toHaveBeenCalledWith('sesion-admin', 'produccion', '2026-09-01', true);
+});
+
+test('el informe de Producción atribuye sus ventas sintéticas y costos reales a cada fecha', async () => {
+  previewRequest('');
+  const cutovers = { produccion: '2026-09-01', bilbao: '2026-09-01' };
+
+  expect(await fetchProduccionForReport('2026-09-01', '2026-09-30', { session: 'sesion-admin', cutovers })).toMatchObject({
+    totalPedidos: 1, totalVentas: 1180000, gastos: 100000,
+    porDia: [{ fecha: '2026-09-04', ventas: 1180000, gastos: 150000 }, { fecha: '2026-09-05', ventas: 0, gastos: -50000 }],
+  });
+});
+
+test('Producción fails closed in isolation when the fixture preview is unconfigured', async () => {
+  const req = previewRequest('soloMeses=1');
+  vi.stubEnv('GESTION_LOCALES_ANALISIS_FICTICIO', undefined);
+  expect((await GET(req)).status).toBe(503);
+  expect(getSupabaseClient).not.toHaveBeenCalled();
+});
 
 // Simula el query builder de Supabase: thenable en cada paso de la cadena,
 // igual que el real. Sin .range() explícito, PostgREST igual corta en 1000

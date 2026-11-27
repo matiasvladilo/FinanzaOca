@@ -92,3 +92,15 @@ test('rechaza configuración sin referencia válida, clave privada o identificad
     projectRef, signingKey: { ...key, kid: undefined },
   })).rejects.toThrow();
 });
+
+test('emite un token separado de lectura de Producción solo al perfil existente', async () => {
+  const session = await signSession({ username: 'produccion-prueba', role: 'produccion' });
+  expect(await issue(session)).toBeNull();
+  expect(await issue(await signSession(local), 'production-analysis')).toBeNull();
+  const jwt = await issue(session, 'production-analysis');
+  const { payload } = await jwtVerify(jwt!, publicKey, verifyOptions);
+  expect(payload.finanza_oca).toEqual({
+    purpose: 'gestion-locales-analisis-produccion', actor: 'produccion-prueba', scope: 'produccion',
+  });
+  expect(payload.exp).toBe(epoch + 60);
+});

@@ -8,6 +8,7 @@
 import { Resend } from 'resend';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
+import { isIsolatedWorkspace } from '@/lib/gestion-locales/analysis-preview';
 
 // Forzar runtime Node (no Edge) y más tiempo de ejecución.
 export const runtime = 'nodejs';
@@ -833,6 +834,9 @@ function buildEmailHtml(d: ReportData): string {
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
+  if (isIsolatedWorkspace()) {
+    return NextResponse.json({ ok: false, vistaPrevia: true, error: 'El envío está deshabilitado en la vista de pruebas.' }, { status: 409 });
+  }
   // Permitir llamadas internas desde el cron autenticadas con x-cron-secret
   // (igual que /api/informes/generate) — no hay sesión de usuario en una
   // llamada servidor-a-servidor disparada por la scheduled function.

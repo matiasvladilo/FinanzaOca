@@ -151,3 +151,16 @@ test('mantiene el flujo histórico fuera de la vista aislada y reporta fallas al
   expect(failure.status).toBe(503);
   expect(await failure.json()).toEqual({ ok: false, gastosEnTransicion: 'error', error: 'No se pudieron cargar los gastos de la transición.' });
 });
+
+test('un proveedor con nombre de clave heredada mantiene su importe numérico en el ranking', async () => {
+  analysisEnvironment();
+  vi.mocked(loadAnalysisRows).mockResolvedValueOnce({
+    invoices: [{
+      id: 'factura-nombre', branch: 'bilbao', fecha_emision: '2026-09-04', tipo: 'GASTO',
+      total_factura: 310000, proveedor: 'Constructor', medio_pago: 'Transferencia', subtipo: 'Factura',
+    }],
+    transfers: [],
+  });
+  const data = await (await GET(await previewRequest('admin'))).json();
+  expect(data.topProveedores).toContainEqual({ nombre: 'Constructor', monto: 310000 });
+});

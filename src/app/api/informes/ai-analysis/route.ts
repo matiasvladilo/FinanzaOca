@@ -9,6 +9,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
+import { isIsolatedWorkspace } from '@/lib/gestion-locales/analysis-preview';
 
 // Forzar runtime Node (no Edge) y más tiempo: la llamada a Anthropic puede
 // tardar más que el default de una Edge Function.
@@ -108,6 +109,9 @@ function fmt(n: number): string {
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
+  if (isIsolatedWorkspace()) {
+    return NextResponse.json({ ok: false, vistaPrevia: true, error: 'El análisis externo está deshabilitado en la vista de pruebas.' }, { status: 409 });
+  }
   // Permitir llamadas internas desde el cron autenticadas con x-cron-secret
   // (igual que /api/informes/generate) — no hay sesión de usuario en una
   // llamada servidor-a-servidor disparada por la scheduled function.

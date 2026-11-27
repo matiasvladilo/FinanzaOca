@@ -184,8 +184,8 @@ export function agregarGastos(
     gastosPorMesSucursal[r.sucursal][key] = (gastosPorMesSucursal[r.sucursal][key] ?? 0) + r.monto;
   }
 
-  const porProveedor: Record<string, number> = {};
-  const proveedorNombre: Record<string, string> = {};
+  const porProveedor: Record<string, number> = Object.create(null);
+  const proveedorNombre: Record<string, string> = Object.create(null);
   for (const r of financialExpenses) {
     if (r.origenDatos === 'traspaso') continue;
     const canonico = normalizeProveedorName(r.proveedor);
@@ -197,7 +197,7 @@ export function agregarGastos(
     .sort(([, a], [, b]) => b - a).slice(0, 5)
     .map(([key, monto]) => ({ nombre: proveedorNombre[key], monto }));
 
-  const porMedioPago: Record<string, number> = {};
+  const porMedioPago: Record<string, number> = Object.create(null);
   for (const r of financialExpenses) {
     if (r.origenDatos === 'traspaso') continue;
     porMedioPago[r.medioPago] = (porMedioPago[r.medioPago] ?? 0) + r.monto;

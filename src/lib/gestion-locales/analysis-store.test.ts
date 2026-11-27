@@ -35,7 +35,7 @@ it('lee únicamente los campos financieros de los cierres para la sucursal desde
   await loadCashAnalysisRows('session', 'bilbao', '2026-09-03');
   expect(openRecordsRelay).toHaveBeenCalledWith('session', '/cierres');
   expect(Object.fromEntries(readCash.mock.calls[0][1])).toMatchObject({
-    branch: 'eq.bilbao', fecha: 'gte.2026-09-03', order: 'id.asc',
+    branch: 'eq.bilbao', fecha: 'gte.2026-09-03', estado: 'eq.registrada', order: 'id.asc',
     select: 'id,branch,fecha,efectivo,tarjetas,transferencias,total_ventas',
   });
 });

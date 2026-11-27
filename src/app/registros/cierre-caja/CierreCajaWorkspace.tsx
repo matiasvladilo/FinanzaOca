@@ -24,7 +24,7 @@ export default function CierreCajaWorkspace({ scope, username, today }: {
   return (
     <div className="space-y-4 sm:space-y-5">
       <CierreCajaForm scope={scope} username={username} today={today} onSaved={refreshHistory} />
-      <CierreCajaHistory scope={scope} query={query} setQuery={setQuery} />
+      <CierreCajaHistory scope={scope} today={today} query={query} setQuery={setQuery} />
     </div>
   );
 }

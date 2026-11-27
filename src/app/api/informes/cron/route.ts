@@ -17,6 +17,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { toLocalISODate } from '@/lib/date-utils';
 import { getReportSettings } from '@/lib/report-settings';
+import { requireAuth } from '@/lib/auth-api';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import { isIsolatedWorkspace, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { recordsReply } from '@/lib/gestion-locales/records-api';
 
 // Forzar runtime Node (no Edge) y más tiempo de ejecución: esta ruta orquesta
 // generate + ai-analysis + 2 envíos de Resend en cadena, y el default de
@@ -27,6 +31,7 @@ export const maxDuration = 60;
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 type CronType = 'daily' | 'weekly' | 'monthly';
+const validTypes: CronType[] = ['daily', 'weekly', 'monthly'];
 
 interface DateRange {
   fechaDesde: string;
@@ -133,11 +138,36 @@ function buildCronDateRange(type: CronType): DateRange {
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 
+async function previewCron(req: NextRequest, type: CronType) {
+  const auth = await requireAuth(req);
+  if (auth instanceof NextResponse) return auth;
+  if (auth.user.role !== 'admin') return recordsReply({ ok: false, error: 'La vista previa del cron requiere un administrador.' }, 403);
+  if (!usesAnalysisFixtures()) return recordsReply({ ok: false, error: 'La vista previa del cron no está configurada.' }, 503);
+  if (!validTypes.includes(type)) return recordsReply({ ok: false, error: 'Usa daily, weekly o monthly.' }, 400);
+
+  const dates = buildCronDateRange(type);
+  const url = new URL('/api/informes/generate', req.url);
+  url.search = new URLSearchParams({ ...dates, tipo: type }).toString();
+  const reportRequest = new NextRequest(url);
+  const session = req.cookies.get(SESSION_COOKIE)?.value;
+  if (session) reportRequest.cookies.set(SESSION_COOKIE, session);
+
+  const { GET: generate } = await import('../generate/route');
+  const response = await generate(reportRequest);
+  if (!response.ok) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, response.status);
+  const reportData = await response.json() as GenerateResponse;
+  if (!reportData.ok) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, 503);
+
+  return recordsReply({ ok: true, type, ...dates, vistaPrevia: true, sentAdmin: 0, sentUsuario: 0, hasAiAnalysis: false, reportData });
+}
+
 export async function GET(req: NextRequest) {
+  const isolated = isIsolatedWorkspace();
   try {
     const { searchParams } = new URL(req.url);
     const type   = (searchParams.get('type') ?? 'daily') as CronType;
     const secret = searchParams.get('secret') ?? '';
+    if (isolated) return await previewCron(req, type);
 
     // 1. Validar token secreto
     const cronSecret = process.env.CRON_SECRET;
@@ -156,7 +186,6 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Validar tipo
-    const validTypes: CronType[] = ['daily', 'weekly', 'monthly'];
     if (!validTypes.includes(type)) {
       return NextResponse.json(
         { ok: false, error: `Tipo inválido: "${type}". Use daily, weekly o monthly.` },
@@ -326,6 +355,7 @@ export async function GET(req: NextRequest) {
       executedAt: new Date().toISOString(),
     });
   } catch (error: unknown) {
+    if (isolated) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, 503);
     const message = error instanceof Error ? error.message : 'Error desconocido';
     console.error('[cron] Error inesperado:', message);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

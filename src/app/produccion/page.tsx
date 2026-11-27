@@ -39,6 +39,7 @@ interface ControlPanData {
 
 interface ProduccionData {
   ok: boolean;
+  origenVentas?: 'ficticio';
   kpi: {
     totalVentas: number;
     totalCostos: number;
@@ -293,6 +294,9 @@ function ProduccionContenido() {
             <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>
               Ventas · Costos · Merma
             </p>
+            {data?.origenVentas === 'ficticio' && (
+              <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>Vista previa de staging · Ventas ficticias de ConectOca y Pan Externo</p>
+            )}
           </div>
         </div>
 

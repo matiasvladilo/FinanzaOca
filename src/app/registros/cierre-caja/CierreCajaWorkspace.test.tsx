@@ -19,6 +19,10 @@ const record: CashRecord = {
   mes: 11,
   creadoPor: 'usuario-local',
   creadoEn: '2026-11-27T21:00:00Z',
+  actualizadoEn: '2026-11-27T21:00:00Z',
+  estado: 'registrada',
+  solicitud: null,
+  revision: 1,
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -26,10 +30,13 @@ afterEach(() => vi.unstubAllGlobals());
 function mockApi(
   get: (url: string) => Promise<Response> = async () => Response.json({ cierres: [] }),
   post: (options: RequestInit) => Promise<Response> = async () => Response.json({ id: record.id }, { status: 201 }),
+  patch: (options: RequestInit) => Promise<Response> = async () => Response.json({ ok: true }),
 ) {
-  const fetchMock = vi.fn((url: string, options?: RequestInit) =>
-    options?.method === 'POST' ? post(options) : get(url),
-  );
+  const fetchMock = vi.fn((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') return post(options);
+    if (options?.method === 'PATCH') return patch(options);
+    return get(url);
+  });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -160,4 +167,96 @@ test('permite reintentar la carga del historial', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Historial no disponible.');
   await user.click(screen.getByRole('button', { name: 'Reintentar carga' }));
   expect(await screen.findByText('Aún no hay cierres de caja registrados.')).toBeInTheDocument();
+});
+
+async function openCashDetail(user: ReturnType<typeof userEvent.setup>) {
+  const [button] = await screen.findAllByRole('button', { name: 'Ver cierre de Bilbao del 27/11/2026' });
+  await user.click(button);
+  return screen.getByRole('region', { name: 'Detalle del cierre' });
+}
+
+test('el local solicita corregir un cierre y ve la solicitud pendiente', async () => {
+  let pending = false;
+  const fetchMock = mockApi(
+    async () => Response.json({ cierres: [{ ...record, solicitud: pending ? 'correccion' : null }] }),
+    undefined,
+    async () => {
+      pending = true;
+      return Response.json({ ok: true });
+    },
+  );
+  const user = userEvent.setup();
+  localWorkspace();
+  const detail = await openCashDetail(user);
+  expect(within(detail).queryByRole('button', { name: 'Corregir cierre' })).not.toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Solicitar corrección' }));
+  await user.type(within(detail).getByLabelText('Motivo'), 'Cuadratura actualizada');
+  await user.click(within(detail).getByRole('button', { name: 'Enviar solicitud' }));
+  expect(await screen.findByText('Solicitud enviada.')).toBeInTheDocument();
+  const updated = await openCashDetail(user);
+  expect(within(updated).getByText('Solicitud pendiente de corrección')).toBeInTheDocument();
+  expect(within(updated).queryByRole('button', { name: 'Solicitar anulación' })).not.toBeInTheDocument();
+  const patch = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    id: record.id, revision: 1, accion: 'solicitar_correccion', motivo: 'Cuadratura actualizada',
+  });
+});
+
+test('el administrador corrige el cierre con todos los campos y actualiza la vista del total', async () => {
+  const fetchMock = mockApi(async () => Response.json({ cierres: [{ ...record, solicitud: 'correccion' }] }));
+  const user = userEvent.setup();
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  const detail = await openCashDetail(user);
+  expect(within(detail).getByRole('button', { name: 'Rechazar solicitud' })).toBeInTheDocument();
+  expect(within(detail).queryByRole('button', { name: 'Anular cierre' })).not.toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Corregir cierre' }));
+  expect(within(detail).getByLabelText('Responsable')).toHaveValue(record.responsable);
+  fireEvent.change(within(detail).getByLabelText('Efectivo final (CLP)'), { target: { value: '0' } });
+  fireEvent.change(within(detail).getByLabelText('Fecha del cierre'), { target: { value: '2026-11-26' } });
+  await user.type(within(detail).getByLabelText('Motivo'), 'Corrección de la cuadratura');
+  expect(within(detail).getByRole('status')).toHaveTextContent('$22.000');
+  await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
+  expect(await screen.findByText('Corrección guardada.')).toBeInTheDocument();
+  const patch = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    id: record.id, sucursal: 'bilbao', revision: 1, accion: 'corregir', motivo: 'Corrección de la cuadratura',
+    responsable: record.responsable, fecha: '2026-11-26', efectivo: 0, tarjetas: 13000, transferencias: 9000,
+  });
+});
+
+test.each([
+  [{ estado: 'registrada', solicitud: 'anulacion' }, 'Anular cierre', 'Confirmar anulación', 'anular', 'Cierre anulado.'],
+  [{ estado: 'anulada', solicitud: null }, 'Restaurar cierre', 'Confirmar restauración', 'restaurar', 'Cierre restaurado.'],
+  [{ estado: 'registrada', solicitud: 'correccion' }, 'Rechazar solicitud', 'Confirmar rechazo', 'rechazar', 'Solicitud rechazada.'],
+] as const)('permite al administrador resolver el estado %j', async (state, label, submit, action, message) => {
+  const request = mockApi(async () => Response.json({ cierres: [{ ...record, ...state, revision: 2 }] }));
+  const user = userEvent.setup();
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  const detail = await openCashDetail(user);
+  await user.click(within(detail).getByRole('button', { name: label }));
+  await user.type(within(detail).getByLabelText('Motivo'), 'Validado con el local');
+  await user.click(within(detail).getByRole('button', { name: submit }));
+  expect(await screen.findByText(message)).toBeInTheDocument();
+
+  const patch = request.mock.calls.find(([, options]) => options?.method === 'PATCH');
+  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    id: record.id, sucursal: 'bilbao', revision: 2, accion: action, motivo: 'Validado con el local',
+  });
+});
+
+test('permite refrescar el historial cuando la revisión del cierre cambió', async () => {
+  mockApi(async () => Response.json({ cierres: [record] }), undefined, async () => Response.json({
+    code: 'stale', message: 'El cierre cambió. Actualiza el listado.',
+  }, { status: 409 }));
+  const user = userEvent.setup();
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  const detail = await openCashDetail(user);
+  await user.click(within(detail).getByRole('button', { name: 'Anular cierre' }));
+  await user.type(within(detail).getByLabelText('Motivo'), 'Ingreso erróneo');
+  await user.click(within(detail).getByRole('button', { name: 'Confirmar anulación' }));
+  expect(await within(detail).findByRole('alert')).toHaveTextContent('El cierre cambió. Actualiza el listado.');
+  expect(within(detail).queryByRole('button', { name: 'Confirmar anulación' })).not.toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Actualizar listado' }));
+  expect(screen.queryByRole('region', { name: 'Detalle del cierre' })).not.toBeInTheDocument();
+  expect((await screen.findAllByRole('button', { name: 'Ver cierre de Bilbao del 27/11/2026' }))[0]).toBeInTheDocument();
 });

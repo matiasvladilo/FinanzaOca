@@ -2,12 +2,13 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { SessionUser } from '@/lib/auth';
+import { RecordsStoreError } from '@/lib/gestion-locales/records-staging';
 import { signSession } from '@/lib/session';
 import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
-import { GET, POST } from './route';
+import { GET, PATCH, POST } from './route';
 
 vi.mock('server-only', () => ({}));
-const operations = vi.hoisted(() => ({ list: vi.fn(), insert: vi.fn() }));
+const operations = vi.hoisted(() => ({ list: vi.fn(), insert: vi.fn(), applyAction: vi.fn() }));
 vi.mock('@/lib/gestion-locales/cash-store', () => ({ openCashStore: vi.fn(() => operations) }));
 
 const admin: SessionUser = { role: 'admin', username: 'admin-prueba' };
@@ -26,9 +27,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-async function request(user?: SessionUser, query = '', body?: object) {
+async function request(user?: SessionUser, query = '', body?: object, method = 'POST') {
   const req = new NextRequest('http://127.0.0.1:3100/api/gestion-locales/cierre-caja' + query, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
     : undefined);
   if (user) req.cookies.set(SESSION_COOKIE, (await signSession(user))!);
   req.cookies.set(SESSION_UI_COOKIE, JSON.stringify(admin));
@@ -76,4 +77,39 @@ test('admite un día en cero y rechaza valores negativos, decimales o fechas inv
   }
   expect(operations.insert).not.toHaveBeenCalled();
   expect((await POST(await request(bilbao, '', { ...draft, efectivo: 0, tarjetas: 0, transferencias: 0 }))).status).toBe(201);
+});
+
+test('protege acciones y valida la corrección sobre la sucursal autorizada', async () => {
+  const id = '56166200-942b-4fd5-9f73-3312a7950111';
+  const action = { id, revision: 1, accion: 'solicitar_correccion', motivo: ' Comprobar datos ' };
+  expect((await PATCH(await request(undefined, '', action, 'PATCH'))).status).toBe(401);
+  expect((await PATCH(await request(bilbao, '', { ...action, sucursal: 'PT' }, 'PATCH'))).status).toBe(403);
+  expect((await PATCH(await request(bilbao, '', { ...action, accion: 'anular' }, 'PATCH'))).status).toBe(403);
+  expect((await PATCH(await request(admin, '', action, 'PATCH'))).status).toBe(403);
+  expect((await PATCH(await request(admin, '', { ...action, accion: 'corregir' }, 'PATCH'))).status).toBe(400);
+  expect(operations.applyAction).not.toHaveBeenCalled();
+  const local = await PATCH(await request(bilbao, '', action, 'PATCH'));
+  expect(local.status).toBe(200);
+  expect(await local.json()).toEqual({ ok: true });
+  expect(operations.applyAction).toHaveBeenLastCalledWith({
+    id, sucursal: 'bilbao', revision: 1, accion: 'solicitar_correccion', motivo: 'Comprobar datos', cambios: null,
+  });
+  const { fecha, efectivo, tarjetas, transferencias } = draft;
+  const changes = { fecha, efectivo, tarjetas, transferencias, responsable: 'Responsable de prueba' };
+  const adminResult = await PATCH(await request(admin, '', { ...draft, ...action, accion: 'corregir' }, 'PATCH'));
+  expect(adminResult.status).toBe(200);
+  expect(operations.applyAction).toHaveBeenLastCalledWith({
+    id, sucursal: null, revision: 1, accion: 'corregir', motivo: 'Comprobar datos', cambios: changes,
+  });
+});
+
+test('expone conflictos de acciones para permitir actualizar la vista', async () => {
+  for (const code of ['stale', 'invalid_state', 'period_closed', 'duplicate'] as const) {
+    operations.applyAction.mockRejectedValueOnce(new RecordsStoreError(code));
+    const response = await PATCH(await request(admin, '', {
+      id: '56166200-942b-4fd5-9f73-3312a7950111', accion: 'anular', revision: 2, motivo: 'Prueba',
+    }, 'PATCH'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code });
+  }
 });

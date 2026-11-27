@@ -1,8 +1,12 @@
 import { parseExpenseCutovers } from './analysis-merge';
 
+export function isIsolatedWorkspace() {
+  return process.env.GESTION_LOCALES_ENV === 'local-isolated';
+}
+
 export function isIsolatedAnalysisPreview() {
   return process.env.NODE_ENV === 'development'
-    && process.env.GESTION_LOCALES_ENV === 'local-isolated'
+    && isIsolatedWorkspace()
     && process.env.GESTION_LOCALES_STAGING_RELAY === '1';
 }
 

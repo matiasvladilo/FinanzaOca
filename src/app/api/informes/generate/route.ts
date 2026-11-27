@@ -15,11 +15,21 @@ import { normalizeProveedorName } from '@/lib/data/parsers';
 import { getDistribuidoraConfig } from '@/lib/google-sheets';
 import { fetchGastosFacturas, topProveedores } from '@/lib/data/gastos';
 import { requireAuth } from '@/lib/auth-api';
-import { fetchCierreCajaData } from '@/app/api/cierre-caja/route';
-import { fetchVentasData } from '@/app/api/ventas/route';
+import { getPermissions, type Role } from '@/lib/auth';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import { GET as getCierreCaja, fetchCierreCajaData } from '@/app/api/cierre-caja/route';
+import { GET as getVentas, fetchVentasData } from '@/app/api/ventas/route';
 import { fetchMermaForReport, MermaReportData } from '@/app/api/merma-data/route';
 import { fetchProduccionForReport, ProduccionReportDataFull } from '@/app/api/produccion-data/route';
 import { fetchGastoFijoForReport, GastoFijoData, fetchGastoIndirectoForReport, GastoIndirectoData } from '@/lib/gasto-fijo';
+import { financialBranchName, parseExpenseCutovers } from '@/lib/gestion-locales/analysis-merge';
+import { isIsolatedWorkspace, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
+import type { RecordsBranch } from '@/lib/gestion-locales/invoice-contract';
+import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
+import { fetchPreviewMermaForReport } from '@/lib/gestion-locales/merma-analysis';
+import type { ProductionPreview } from '@/lib/gestion-locales/production-preview';
+import { recordsReply } from '@/lib/gestion-locales/records-api';
 
 // Forzar runtime Node (no Edge) y más tiempo: agrega datos de varias
 // planillas de Sheets, puede tardar más que el default de una Edge Function.
@@ -39,6 +49,7 @@ interface RegistroGasto {
   sucursal: string;
   monto: number;
   proveedor: string;
+  origenDatos?: string;
 }
 
 interface CierreCajaResponse {
@@ -220,9 +231,10 @@ function calcMetrics(
 
   // Top proveedores en el período (re-calcular desde registros filtrados).
   // Unificar variantes tipeadas a mano antes de agrupar — ver normalizeProveedorName.
-  const proveedorMap: Record<string, number> = {};
-  const proveedorNombres: Record<string, string> = {};
+  const proveedorMap: Record<string, number> = Object.create(null);
+  const proveedorNombres: Record<string, string> = Object.create(null);
   for (const r of gastosFiltrados) {
+    if (r.origenDatos === 'traspaso') continue;
     const canonico = normalizeProveedorName(r.proveedor);
     const key = canonico.toLowerCase();
     proveedorMap[key] = (proveedorMap[key] ?? 0) + r.monto;
@@ -268,6 +280,36 @@ function calcMetrics(
     topProveedores,
     porDia,
   };
+}
+
+function addProductionToMetrics(metrics: PeriodMetrics, production: ProduccionReportDataFull, preview: boolean) {
+  if (preview) {
+    if (production.totalVentas === 0 && production.gastos === 0 && production.totalPedidos === 0 && !production.porDia?.length) return;
+  } else if (production.totalVentas <= 0 && production.gastos <= 0) {
+    return;
+  }
+
+  metrics.porSucursal['Producción'] = {
+    ventas: production.totalVentas,
+    gastos: production.gastos,
+    margen: production.totalVentas - production.gastos,
+    transacciones: production.totalPedidos,
+  };
+  metrics.ventas += production.totalVentas;
+  metrics.gastos += production.gastos;
+  metrics.margen = metrics.ventas - metrics.gastos;
+  metrics.margenPct = metrics.ventas > 0 ? (metrics.margen / metrics.ventas) * 100 : 0;
+
+  if (preview) {
+    metrics.transacciones += production.totalPedidos;
+    metrics.ticketPromedio = metrics.transacciones > 0 ? metrics.ventas / metrics.transacciones : 0;
+    const dias = new Map(metrics.porDia.map(dia => [dia.fecha, dia]));
+    for (const { fecha, ventas, gastos } of production.porDia ?? []) {
+      const dia = dias.get(fecha);
+      dias.set(fecha, { fecha, ventas: (dia?.ventas ?? 0) + ventas, gastos: (dia?.gastos ?? 0) + gastos });
+    }
+    metrics.porDia = [...dias.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  }
 }
 
 // ── Generación de insights ────────────────────────────────────────────────────
@@ -412,31 +454,48 @@ function generateInsights(
 
 // ── Handler principal ─────────────────────────────────────────────────────────
 
+async function readPreviewData<T extends { ok: boolean }>(request: Promise<NextResponse>): Promise<T> {
+  const response = await request;
+  if (!response.ok) throw new Error('Lectura de la transición fallida.');
+  const data = await response.json() as T;
+  if (!data?.ok) throw new Error('La transición no devolvió datos válidos.');
+  return data;
+}
+
 export async function GET(req: NextRequest) {
+  const isolated = isIsolatedWorkspace();
   // Permitir llamadas internas desde el cron autenticadas con x-cron-secret
   const cronHeader = req.headers.get('x-cron-secret');
   const cronSecret = process.env.CRON_SECRET;
-  const isCronCall = cronSecret && cronHeader === cronSecret;
-
-  let perms: ReturnType<typeof import('@/lib/auth').getPermissions>;
-  if (isCronCall) {
-    const { getPermissions } = await import('@/lib/auth');
-    const cronRole = (req.headers.get('x-cron-role') ?? 'usuario') as import('@/lib/auth').Role;
-    perms = getPermissions(cronRole);
-  } else {
-    const auth = await requireAuth(req);
-    if (auth instanceof NextResponse) return auth;
-    const { user } = auth;
-    const { getPermissions } = await import('@/lib/auth');
-    perms = getPermissions(user.role);
-  }
+  const isCronCall = !isolated && cronSecret && cronHeader === cronSecret;
+  const auth = isCronCall ? null : await requireAuth(req);
+  if (auth instanceof NextResponse) return auth;
+  const perms = getPermissions(auth?.user.role ?? ((req.headers.get('x-cron-role') ?? 'usuario') as Role));
 
   try {
     const { searchParams } = new URL(req.url);
     const fechaDesde = searchParams.get('fechaDesde') ?? '';
     const fechaHasta = searchParams.get('fechaHasta') ?? '';
-    const sucursal   = searchParams.get('sucursal') ?? '';
+    let sucursal     = searchParams.get('sucursal') ?? '';
     const tipo       = searchParams.get('tipo') ?? 'custom';
+    let preview: ProductionPreview | null = null;
+    let scope: RecordsBranch | null = null;
+    if (isolated) {
+      const actor = auth && getRecordsActor(auth.user);
+      if (!actor) return recordsReply({ ok: false, error: 'Tu perfil no tiene acceso a los informes de la transición.' }, 403);
+      const requested = resolveRecordsBranch(actor, sucursal || undefined);
+      if (!requested.ok) {
+        return recordsReply({ ok: false, error: 'No puedes consultar la sucursal solicitada.' }, requested.reason === 'outside-scope' ? 403 : 400);
+      }
+      scope = requested.branch;
+      sucursal = scope === 'produccion' ? 'Producción' : (scope ? financialBranchName(scope) ?? '' : '');
+      const cutovers = usesAnalysisFixtures() ? parseExpenseCutovers(process.env.GESTION_LOCALES_CORTE_GASTOS) : null;
+      if (!cutovers) return recordsReply({ ok: false, error: 'La vista previa de informes no está configurada.' }, 503);
+      if (!isCalendarDate(fechaDesde) || !isCalendarDate(fechaHasta) || fechaDesde > fechaHasta) {
+        return recordsReply({ ok: false, error: 'El rango de fechas no es válido.' }, 400);
+      }
+      preview = { session: req.cookies.get(SESSION_COOKIE)?.value, cutovers };
+    }
 
     // Validar fechas
     if (!fechaDesde || !fechaHasta) {
@@ -461,25 +520,37 @@ export async function GET(req: NextRequest) {
     const mesDesdeStr    = `${hy}-${String(hm).padStart(2, '0')}-01`;
     const mesHastaStr    = `${hy}-${String(hm).padStart(2, '0')}-${String(ultimoDiaMes).padStart(2, '0')}`;
 
+    const emptyProduccion: ProduccionReportDataFull = { topProductos: [], totalPedidos: 0, ventasConectOca: 0, panExterno: 0, totalVentas: 0, gastos: 0, deudaPendiente: 0 };
+    const includeProduction = !preview || scope === null || scope === 'produccion';
+    const productionFor = (from: string, to: string) => {
+      if (!includeProduction) return Promise.resolve(emptyProduccion);
+      return preview ? fetchProduccionForReport(from, to, preview) : fetchProduccionForReport(from, to);
+    };
+    const enableLegacyExpenses = !preview && perms.canAccessGastoFijo;
+
     // Obtener datos en paralelo (cierre-caja, ventas, merma, producción actual+anterior, gasto fijo)
     const [ccResult, ventasResult, mermaResult, produccionCurrResult, produccionPrevResult, produccionMesCompletoResult, gastoFijoResult, gastoIndirectoResult, distribuidoraResult] = await Promise.allSettled([
-      fetchCierreCajaData(),
-      fetchVentasData(),
-      fetchMermaForReport(fechaDesde, fechaHasta),
-      fetchProduccionForReport(fechaDesde, fechaHasta),
-      fetchProduccionForReport(prevDesdeStr, prevHastaStr),
+      preview ? (scope === 'produccion' ? null : readPreviewData<CierreCajaResponse>(getCierreCaja(req))) : fetchCierreCajaData(),
+      preview ? (scope === 'produccion' ? null : readPreviewData<VentasResponse>(getVentas(req))) : fetchVentasData(),
+      preview ? fetchPreviewMermaForReport(preview.session, scope, fechaDesde, fechaHasta) : fetchMermaForReport(fechaDesde, fechaHasta),
+      productionFor(fechaDesde, fechaHasta),
+      productionFor(prevDesdeStr, prevHastaStr),
       // Sólo si hace falta: si fechaHasta ya es fin de mes, es la misma
       // consulta de arriba — no pegarle dos veces a Supabase por lo mismo.
-      cortaAntesDeFinDeMes ? fetchProduccionForReport(mesDesdeStr, mesHastaStr) : Promise.resolve(null),
-      perms.canAccessGastoFijo ? fetchGastoFijoForReport(fechaDesde, fechaHasta) : Promise.resolve({ porLocal: [], totalGeneral: 0 } as GastoFijoData),
-      perms.canAccessGastoFijo ? fetchGastoIndirectoForReport(fechaDesde, fechaHasta) : Promise.resolve({ categorias: [], total: 0 } as GastoIndirectoData),
-      fetchDistribuidoraForReport(fechaDesde, fechaHasta),
+      cortaAntesDeFinDeMes ? productionFor(mesDesdeStr, mesHastaStr) : null,
+      enableLegacyExpenses ? fetchGastoFijoForReport(fechaDesde, fechaHasta) : { porLocal: [], totalGeneral: 0 } as GastoFijoData,
+      enableLegacyExpenses ? fetchGastoIndirectoForReport(fechaDesde, fechaHasta) : { categorias: [], total: 0 } as GastoIndirectoData,
+      preview ? null : fetchDistribuidoraForReport(fechaDesde, fechaHasta),
     ]);
+
+    if (preview && [ccResult, ventasResult, mermaResult, produccionCurrResult, produccionPrevResult, produccionMesCompletoResult]
+      .some(result => result.status === 'rejected')) {
+      return recordsReply({ ok: false, error: 'No se pudieron cargar los datos de la transición para este informe.' }, 503);
+    }
 
     const ccData      = ccResult.status      === 'fulfilled' ? ccResult.value      : null;
     const ventasData  = ventasResult.status  === 'fulfilled' ? ventasResult.value  : null;
     const mermaData   = mermaResult.status   === 'fulfilled' ? mermaResult.value   : { totalMerma: 0, porTipo: [], porLocal: [] } as MermaReportData;
-    const emptyProduccion: ProduccionReportDataFull = { topProductos: [], totalPedidos: 0, ventasConectOca: 0, panExterno: 0, totalVentas: 0, gastos: 0, deudaPendiente: 0 };
     const produccionCurr = produccionCurrResult.status === 'fulfilled' ? produccionCurrResult.value : emptyProduccion;
     const produccionPrev = produccionPrevResult.status === 'fulfilled' ? produccionPrevResult.value : emptyProduccion;
     const produccionMesCompleto = produccionMesCompletoResult.status === 'fulfilled' ? produccionMesCompletoResult.value : null;
@@ -489,7 +560,7 @@ export async function GET(req: NextRequest) {
 
     const registrosDiarios       = ccData?.registrosDiarios          ?? [];
     const registrosDiariosGastos = ventasData?.registrosDiariosGastos ?? [];
-    const allProveedores         = ventasData?.topProveedores          ?? [];
+    const allProveedores         = preview && scope ? [] : (ventasData?.topProveedores ?? []);
 
     // Período actual
     const currDesde = toLocalDate(fechaDesde);
@@ -510,33 +581,11 @@ export async function GET(req: NextRequest) {
     const current  = calcMetrics(registrosDiarios, registrosDiariosGastos, currDesde, currHasta, sucursal, allProveedores);
     const previous = calcMetrics(registrosDiarios, registrosDiariosGastos, prevDesde, prevHasta, sucursal, allProveedores);
 
-    // Inyectar "Producción" como local virtual (solo cuando no hay filtro de sucursal)
-    if (!sucursal) {
-      if (produccionCurr.totalVentas > 0 || produccionCurr.gastos > 0) {
-        const margenProd = produccionCurr.totalVentas - produccionCurr.gastos;
-        current.porSucursal['Producción'] = {
-          ventas: produccionCurr.totalVentas,
-          gastos: produccionCurr.gastos,
-          margen: margenProd,
-          transacciones: produccionCurr.totalPedidos,
-        };
-        current.ventas   += produccionCurr.totalVentas;
-        current.gastos   += produccionCurr.gastos;
-        current.margen    = current.ventas - current.gastos;
-        current.margenPct = current.ventas > 0 ? (current.margen / current.ventas) * 100 : 0;
-      }
-      if (produccionPrev.totalVentas > 0 || produccionPrev.gastos > 0) {
-        previous.porSucursal['Producción'] = {
-          ventas: produccionPrev.totalVentas,
-          gastos: produccionPrev.gastos,
-          margen: produccionPrev.totalVentas - produccionPrev.gastos,
-          transacciones: produccionPrev.totalPedidos,
-        };
-        previous.ventas   += produccionPrev.totalVentas;
-        previous.gastos   += produccionPrev.gastos;
-        previous.margen    = previous.ventas - previous.gastos;
-        previous.margenPct = previous.ventas > 0 ? (previous.margen / previous.ventas) * 100 : 0;
-      }
+    // Inyectar "Producción" en el global o en su informe de staging.
+    const showProduction = !sucursal || (preview && scope === 'produccion');
+    if (showProduction) {
+      addProductionToMetrics(current, produccionCurr, preview !== null);
+      addProductionToMetrics(previous, produccionPrev, preview !== null);
     }
 
     // Gasto del mes calendario completo por sucursal — sólo tiene sentido
@@ -555,7 +604,7 @@ export async function GET(req: NextRequest) {
         if (!current.porSucursal[nombre]) current.porSucursal[nombre] = { ventas: 0, gastos: 0, margen: 0, transacciones: 0 };
         current.porSucursal[nombre].gastosMesCompleto = monto;
       }
-      if (!sucursal && produccionMesCompleto && produccionMesCompleto.gastos > 0 && current.porSucursal['Producción']) {
+      if (showProduction && produccionMesCompleto && (preview ? produccionMesCompleto.gastos !== 0 : produccionMesCompleto.gastos > 0) && current.porSucursal['Producción']) {
         current.porSucursal['Producción'].gastosMesCompleto = produccionMesCompleto.gastos;
       }
     }
@@ -630,6 +679,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      ...(preview ? { vistaPrevia: true, ...(includeProduction ? { origenVentasProduccion: 'ficticio' } : {}) } : {}),
       filters: { fechaDesde, fechaHasta, sucursal, tipo },
       generatedAt: new Date().toISOString(),
       periodoAnterior: { fechaDesde: prevDesdeStr, fechaHasta: prevHastaStr },
@@ -649,8 +699,9 @@ export async function GET(req: NextRequest) {
       distribuidoraData: distribuidoraReport,
       proyeccion,
       cortaAntesDeFinDeMes,
-    });
+    }, preview ? { headers: { 'Cache-Control': 'private, no-store' } } : undefined);
   } catch (error: unknown) {
+    if (isolated) return recordsReply({ ok: false, error: 'No se pudieron cargar los datos de la transición para este informe.' }, 503);
     const message = error instanceof Error ? error.message : 'Error desconocido';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

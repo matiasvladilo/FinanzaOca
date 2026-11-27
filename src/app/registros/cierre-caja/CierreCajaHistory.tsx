@@ -1,22 +1,29 @@
 import { AlertCircle, History, LoaderCircle } from 'lucide-react';
-import React, { useEffect, useId, useState, type Dispatch, type SetStateAction } from 'react';
+import React, { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { CASH_API_PATH, type CashRecord } from '@/lib/gestion-locales/cash-contract';
 import { RECORDS_BRANCHES } from '@/lib/gestion-locales/invoice-contract';
 import InvoicePagination from '../facturas/InvoicePagination';
-import { branchLabel, controlClass, errorClass, panelClass, secondaryButton, type InvoiceScope } from '../facturas/invoice-ui';
-import { cashCurrency, cashPayments } from './cash-ui';
+import { branchLabel, controlClass, errorClass, focusClass, panelClass, secondaryButton, type InvoiceScope } from '../facturas/invoice-ui';
+import CierreCajaDetail from './CierreCajaDetail';
+import { cashCurrency, cashPayments, cashRequestLabel, cashStateLabel, cashTimestamp, formatCashDate } from './cash-ui';
 
 type HistoryQuery = { branch: string; month: string; page: number };
 type HistoryResult = { error: string } | { rows: CashRecord[]; more: boolean };
 
-const timestamp = new Intl.DateTimeFormat('es-CL', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago',
-});
-const columns = ['Fecha', 'Sucursal', 'Responsable', ...cashPayments.map(({ label }) => label), 'Total ventas', 'Registrado por'];
+const columns = ['Fecha', 'Sucursal', 'Responsable', ...cashPayments.map(({ label }) => label), 'Total ventas', 'Registrado por', 'Estado'];
 
-function CashDate({ date }: { date: string }) {
-  const [year, month, day] = date.split('-');
-  return <time className="whitespace-nowrap" dateTime={date}>{day}/{month}/{year}</time>;
+function CashStatus({ cash }: { cash: CashRecord }) {
+  const className = cash.estado === 'anulada'
+    ? 'border-[var(--risk-border)] text-[var(--risk-text)]'
+    : 'border-[var(--border-2)] text-[var(--brand-navy)]';
+  return (
+    <>
+      <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${className}`}>{cashStateLabel[cash.estado]}</span>
+      {cash.solicitud && (
+        <span className="mt-1 block text-xs font-semibold text-[var(--brand-navy)]">Pendiente de {cashRequestLabel[cash.solicitud]}</span>
+      )}
+    </>
+  );
 }
 
 function Audit({ cash }: { cash: CashRecord }) {
@@ -24,13 +31,27 @@ function Audit({ cash }: { cash: CashRecord }) {
     <>
       <span className="block [overflow-wrap:anywhere]">{cash.creadoPor}</span>
       <time className="mt-0.5 block text-xs text-[var(--text-2)]" dateTime={cash.creadoEn}>
-        {timestamp.format(new Date(cash.creadoEn))}
+        {cashTimestamp.format(new Date(cash.creadoEn))}
       </time>
     </>
   );
 }
 
-function CashRows({ rows }: { rows: CashRecord[] }) {
+function CashRows({ rows, active, onOpen }: {
+  rows: CashRecord[];
+  active?: string;
+  onOpen: (cash: CashRecord, button: HTMLButtonElement) => void;
+}) {
+  function dateButton(cash: CashRecord) {
+    const date = formatCashDate(cash.fecha);
+    return (
+      <button type="button" aria-label={`Ver cierre de ${branchLabel(cash.sucursal)} del ${date}`} aria-expanded={active === cash.id}
+        onClick={(event) => onOpen(cash, event.currentTarget)}
+        className={`min-h-11 rounded-lg text-left text-[13px] font-semibold text-[var(--brand-navy)] underline underline-offset-2 hover:decoration-2 ${focusClass}`}>
+        <time className="whitespace-nowrap tabular-nums" dateTime={cash.fecha}>{date}</time>
+      </button>
+    );
+  }
   return (
     <>
       <ul className="divide-y divide-[var(--border)] xl:hidden">
@@ -39,7 +60,7 @@ function CashRows({ rows }: { rows: CashRecord[] }) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="font-semibold">{branchLabel(cash.sucursal)}</p>
-                <p className="text-[13px] text-[var(--text-2)]"><CashDate date={cash.fecha} /></p>
+                {dateButton(cash)}
               </div>
               <div className="max-w-full text-right text-[var(--brand-navy)]">
                 <p className="text-xs font-semibold">Total ventas</p>
@@ -57,10 +78,11 @@ function CashRows({ rows }: { rows: CashRecord[] }) {
                 <dt className="text-[var(--text-2)]">Responsable</dt>
                 <dd className="font-medium [overflow-wrap:anywhere]">{cash.responsable}</dd>
               </div>
-              <div className="col-span-2 min-w-0">
+              <div className="min-w-0">
                 <dt className="text-[var(--text-2)]">Registrado por</dt>
                 <dd><Audit cash={cash} /></dd>
               </div>
+              <div><dt className="sr-only">Estado</dt><dd><CashStatus cash={cash} /></dd></div>
             </dl>
           </li>
         ))}
@@ -77,14 +99,15 @@ function CashRows({ rows }: { rows: CashRecord[] }) {
           <tbody className="divide-y divide-[var(--border)]">
             {rows.map((cash) => (
               <tr key={cash.id} className="align-top">
-                <td className="py-3 pl-5 pr-2"><CashDate date={cash.fecha} /></td>
+                <th scope="row" className="py-1 pl-5 pr-2 text-left">{dateButton(cash)}</th>
                 <td className="px-2 py-3 font-medium">{branchLabel(cash.sucursal)}</td>
                 <td className="px-2 py-3 [overflow-wrap:anywhere]">{cash.responsable}</td>
                 {cashPayments.map(({ name }) => (
                   <td key={name} className="px-2 py-3 text-right tabular-nums [overflow-wrap:anywhere]">{cashCurrency.format(cash[name])}</td>
                 ))}
                 <td className="px-2 py-3 text-right font-bold tabular-nums text-[var(--brand-navy)] [overflow-wrap:anywhere]">{cashCurrency.format(cash.totalVentas)}</td>
-                <td className="py-3 pl-2 pr-5"><Audit cash={cash} /></td>
+                <td className="px-2 py-3"><Audit cash={cash} /></td>
+                <td className="py-3 pl-2 pr-5"><CashStatus cash={cash} /></td>
               </tr>
             ))}
           </tbody>
@@ -94,13 +117,18 @@ function CashRows({ rows }: { rows: CashRecord[] }) {
   );
 }
 
-export default function CierreCajaHistory({ scope, query, setQuery }: {
+export default function CierreCajaHistory({ scope, today, query, setQuery }: {
   scope: InvoiceScope;
+  today: string;
   query: HistoryQuery;
   setQuery: Dispatch<SetStateAction<HistoryQuery>>;
 }) {
   const filterId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [response, setResponse] = useState<{ query: HistoryQuery; value: HistoryResult }>();
+  const [selection, setSelection] = useState<{ query: HistoryQuery; cash: CashRecord; trigger: HTMLButtonElement }>();
+  const [confirmation, setConfirmation] = useState<{ query: HistoryQuery; message: string }>();
+  const selected = selection?.query === query ? selection : undefined;
   const result = response?.query === query ? response.value : undefined;
   const hasFilters = Boolean(query.branch || query.month);
 
@@ -129,12 +157,27 @@ export default function CierreCajaHistory({ scope, query, setQuery }: {
     return () => controller.abort();
   }, [query, scope.role]);
 
+  function reload() {
+    heading.current?.focus();
+    setSelection(undefined);
+    setQuery({ ...query });
+  }
+
+  function changed(message: string, date: string) {
+    heading.current?.focus();
+    setSelection((current) => current?.cash.id === selected?.cash.id ? undefined : current);
+    const month = query.month ? date.slice(0, 7) : '';
+    const next = { ...query, month, page: month !== query.month ? 1 : query.page };
+    setConfirmation({ query: next, message });
+    setQuery((current) => current === query ? next : { ...current });
+  }
+
   return (
     <section aria-labelledby="cash-history-title" className={panelClass}>
       <div className="space-y-3 border-b border-[var(--border)] p-4 sm:flex sm:flex-wrap sm:items-end sm:justify-between sm:gap-3 sm:space-y-0 sm:px-5">
         <div className="flex min-h-11 items-center gap-2.5">
           <History aria-hidden="true" className="size-[18px] shrink-0 text-[var(--brand-navy)]" />
-          <h2 id="cash-history-title" className="text-[15px] font-bold">Historial de cierres</h2>
+          <h2 id="cash-history-title" ref={heading} tabIndex={-1} className="text-[15px] font-bold">Historial de cierres</h2>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {scope.role === 'admin' && (
@@ -159,6 +202,15 @@ export default function CierreCajaHistory({ scope, query, setQuery }: {
           )}
         </div>
       </div>
+      {confirmation?.query === query && (
+        <p role="status" className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] sm:px-5">
+          {confirmation.message}
+        </p>
+      )}
+      {selected && (
+        <CierreCajaDetail key={selected.cash.id} scope={scope} cash={selected.cash} today={today} reload={reload}
+          onChanged={changed} close={() => { selected.trigger.focus(); setSelection(undefined); }} />
+      )}
       {!result ? (
         <p role="status" className="flex items-center gap-2 px-4 py-6 text-sm text-[var(--text-2)] sm:px-5">
           <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" /> Cargando cierres…
@@ -168,11 +220,14 @@ export default function CierreCajaHistory({ scope, query, setQuery }: {
           <p role="alert" className={errorClass}>
             <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{result.error}
           </p>
-          <button type="button" className={secondaryButton} onClick={() => setQuery({ ...query })}>Reintentar carga</button>
+          <button type="button" className={secondaryButton} onClick={reload}>Reintentar carga</button>
         </div>
       ) : (
         <>
-          {result.rows.length ? <CashRows rows={result.rows} /> : (
+          {result.rows.length ? (
+            <CashRows rows={result.rows} active={selected?.cash.id}
+              onOpen={(cash, trigger) => setSelection({ query, cash, trigger })} />
+          ) : (
             <p className="px-4 py-6 text-sm text-[var(--text-2)] sm:px-5">
               {hasFilters ? 'No hay cierres para los filtros seleccionados.' : 'Aún no hay cierres de caja registrados.'}
             </p>

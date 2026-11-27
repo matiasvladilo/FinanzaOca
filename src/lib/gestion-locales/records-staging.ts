@@ -5,7 +5,7 @@ import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { JWK } from 'jose';
-import { createRecordsTokenIssuer } from './access-token';
+import { createRecordsTokenIssuer, type RecordsTokenPurpose } from './access-token';
 
 const projectRef = 'mjvauumikbzgensszcuj';
 const parent = 'xxmiujtywnnlqmekakzq';
@@ -50,7 +50,11 @@ async function loadStagingAccess() {
 
 let stagingAccess: ReturnType<typeof loadStagingAccess> | undefined;
 
-export async function openRecordsRelay(session: string | undefined, resource: '/facturas' | '/traspasos' | '/cierres') {
+type RecordsResource = '/facturas' | '/traspasos' | '/cierres' | '/mermas' | '/historial';
+const productionResources: readonly RecordsResource[] = ['/facturas', '/traspasos', '/mermas'];
+
+export async function openRecordsRelay(session: string | undefined, resource: RecordsResource, purpose: RecordsTokenPurpose = 'records') {
+  if (purpose === 'production-analysis' && !productionResources.includes(resource)) throw new RecordsStoreError('forbidden');
   if (process.env.NODE_ENV !== 'development' || process.env.GESTION_LOCALES_ENV !== 'local-isolated'
     || process.env.GESTION_LOCALES_STAGING_RELAY !== '1') {
     throw new RecordsStoreError('unavailable');
@@ -60,10 +64,11 @@ export async function openRecordsRelay(session: string | undefined, resource: '/
     throw new RecordsStoreError('unavailable');
   });
   const { publishable, issue } = await stagingAccess;
-  const jwt = await issue(session);
+  const jwt = await issue(session, purpose);
   if (!jwt) throw new RecordsStoreError('unauthorized');
 
   async function call(path: string, query: URLSearchParams | null, body?: object) {
+    if (purpose === 'production-analysis' && (path !== '' || body)) throw new RecordsStoreError('forbidden');
     let result: Response;
     try {
       result = await fetch(relay + resource + path + (query ? '?' + query : ''), {

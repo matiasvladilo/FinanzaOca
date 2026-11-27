@@ -33,15 +33,27 @@ type AnalysisCash = {
   total_ventas: number;
 };
 
+type AnalysisMerma = {
+  id: string;
+  branch: RecordsBranch;
+  producto: string;
+  tipo: string;
+  monto: number;
+  fecha: string;
+};
+
 const PAGE_SIZE = 500;
 const MAX_PAGES = 100;
 
 async function readAllRows<T extends { id: string }>(
   session: string | undefined,
-  resource: '/facturas' | '/traspasos' | '/cierres',
+  resource: '/facturas' | '/traspasos' | '/cierres' | '/mermas',
   filters: Record<string, string>,
+  productionReader = false,
 ): Promise<T[]> {
-  const { readRows } = await openRecordsRelay(session, resource);
+  const { readRows } = await (productionReader
+    ? openRecordsRelay(session, resource, 'production-analysis')
+    : openRecordsRelay(session, resource));
   const rows: T[] = [];
   let cursor = '';
 
@@ -67,15 +79,26 @@ async function readAllRows<T extends { id: string }>(
 export function loadCashAnalysisRows(session: string | undefined, branch: RecordsBranch | null, minDate: string) {
   return readAllRows<AnalysisCash>(session, '/cierres', {
     select: 'id,branch,fecha,efectivo,tarjetas,transferencias,total_ventas',
+    estado: 'eq.registrada',
     fecha: `gte.${minDate}`,
     ...(branch ? { branch: `eq.${branch}` } : {}),
   });
+}
+
+export function loadMermaAnalysisRows(session: string | undefined, branch: RecordsBranch | null, minDate: string, productionReader = false) {
+  return readAllRows<AnalysisMerma>(session, '/mermas', {
+    select: 'id,branch,producto,tipo,monto,fecha',
+    estado: 'eq.registrada',
+    fecha: `gte.${minDate}`,
+    ...(branch ? { branch: `eq.${branch}` } : {}),
+  }, productionReader);
 }
 
 export async function loadAnalysisRows(
   session: string | undefined,
   branch: RecordsBranch | null,
   minDate: string,
+  productionReader = false,
 ): Promise<{ invoices: AnalysisInvoice[]; transfers: AnalysisTransfer[] }> {
   const [invoices, transfers] = await Promise.all([
     readAllRows<AnalysisInvoice>(session, '/facturas', {
@@ -83,13 +106,13 @@ export async function loadAnalysisRows(
       estado: 'eq.registrada',
       fecha_emision: `gte.${minDate}`,
       ...(branch ? { branch: `eq.${branch}` } : {}),
-    }),
+    }, productionReader),
     readAllRows<AnalysisTransfer>(session, '/traspasos', {
       select: 'id,origen,destino,fecha_imputacion,monto,factura_id',
       estado: 'eq.confirmado',
       fecha_imputacion: `gte.${minDate}`,
       ...(branch ? { or: `(origen.eq.${branch},destino.eq.${branch})` } : {}),
-    }),
+    }, productionReader),
   ]);
 
   return { invoices, transfers };

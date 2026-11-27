@@ -4,6 +4,8 @@ import { verifySession } from '@/lib/session';
 import { INVOICE_API_PATH } from '@/lib/gestion-locales/invoice-contract';
 import { TRANSFER_API_PATH } from '@/lib/gestion-locales/transfer-contract';
 import { CASH_API_PATH } from '@/lib/gestion-locales/cash-contract';
+import { HISTORY_API_PATH } from '@/lib/gestion-locales/history-contract';
+import { MERMA_API_PATH } from '@/lib/gestion-locales/merma-contract';
 import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
@@ -19,6 +21,7 @@ const PUBLIC_PATHS = [
   '/api/informes/send-email',
   '/api/informes/ai-analysis',
 ];
+const RECORD_APIS = new Set([INVOICE_API_PATH, TRANSFER_API_PATH, CASH_API_PATH, HISTORY_API_PATH, MERMA_API_PATH]);
 
 /** Redirige a /login limpiando las dos cookies de sesión. */
 function toLogin(req: NextRequest) {
@@ -32,7 +35,7 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // El handler verifica la sesión y devuelve errores JSON en lugar de redirecciones.
-  if (pathname === INVOICE_API_PATH || pathname === TRANSFER_API_PATH || pathname === CASH_API_PATH) return NextResponse.next();
+  if (RECORD_APIS.has(pathname)) return NextResponse.next();
 
   // Permitir rutas públicas
   if (PUBLIC_PATHS.some(p => pathname.startsWith(p))) {

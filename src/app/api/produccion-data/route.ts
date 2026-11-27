@@ -19,12 +19,19 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readSheet, getProduccionConfig } from '@/lib/google-sheets';
-import { fetchGastosFacturas, topProveedores } from '@/lib/data/gastos';
+import { fetchGastosFacturas, topProveedores, type GastoFactura } from '@/lib/data/gastos';
 import { parseMonto, parseFecha, getMesLabel, findHeader, agruparMontosPorTexto } from '@/lib/data/parsers';
 import { getSupabaseClient } from '@/lib/supabase';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 import { requireAuth } from '@/lib/auth-api';
 import { limitesUtcDelRango, ultimoDiaDelMes, hoyISOChile, mesLocalDesdeInstante } from '@/lib/date-utils';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import { parseExpenseCutovers } from '@/lib/gestion-locales/analysis-merge';
+import { isIsolatedWorkspace, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { getRecordsActor } from '@/lib/gestion-locales/authorization';
+import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
+import { loadPreviewProductionCosts, loadPreviewProductionDashboard, previewProductionRevenue, type ProductionPreview } from '@/lib/gestion-locales/production-preview';
+import { recordsReply } from '@/lib/gestion-locales/records-api';
 
 /**
  * Rango para consultar ConectOca.
@@ -572,10 +579,29 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
 
+  let preview: ProductionPreview | null = null;
+  if (isIsolatedWorkspace()) {
+    const actor = getRecordsActor(auth.user);
+    const productionReader = auth.user.role === 'produccion';
+    if (!productionReader && (!actor || (actor.role === 'local' && actor.branch !== 'produccion'))) {
+      return recordsReply({ ok: false, error: 'Tu perfil no tiene acceso al análisis de Producción.' }, 403);
+    }
+    const cutovers = usesAnalysisFixtures() ? parseExpenseCutovers(process.env.GESTION_LOCALES_CORTE_GASTOS) : null;
+    if (!cutovers) return recordsReply({ ok: false, error: 'La vista previa de Producción no está configurada.' }, 503);
+    preview = { session: req.cookies.get(SESSION_COOKIE)?.value, cutovers, productionReader };
+  }
+
   // Modo ligero: solo devuelve los meses con datos en Facturas + Supabase
   if (req.nextUrl.searchParams.get('soloMeses') === '1') {
     try {
       const mesesSet = new Set<string>();
+
+      if (preview) {
+        const [costs, waste, ventasData] = await loadPreviewProductionDashboard(preview, '2020-01-01', '9999-12-31');
+        for (const { fecha } of [...costs, ...waste]) mesesSet.add(fecha.slice(0, 7));
+        for (const { created_at } of ventasData.orders) mesesSet.add(mesLocalDesdeInstante(created_at));
+        return recordsReply({ ok: true, meses: [...mesesSet].sort(), origenVentas: 'ficticio' });
+      }
 
       // Meses desde Facturas (Google Sheets)
       const config = getProduccionConfig();
@@ -620,6 +646,7 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({ ok: true, meses: [...mesesSet].sort() });
     } catch (err) {
+      if (preview) return recordsReply({ ok: false, meses: [], error: 'No se pudieron cargar los meses de la transición.' }, 503);
       const msg = err instanceof Error ? err.message : 'Error';
       return NextResponse.json({ ok: false, meses: [], error: msg }, { status: 500 });
     }
@@ -640,16 +667,24 @@ export async function GET(req: NextRequest) {
     const fechaDesde = searchParams.get('fechaDesde') ?? '';
     const fechaHasta = searchParams.get('fechaHasta') ?? '';
 
+    if (preview) {
+      const validPeriod = fechaDesde || fechaHasta
+        ? isCalendarDate(fechaDesde) && isCalendarDate(fechaHasta) && fechaDesde <= fechaHasta
+        : isCalendarDate(`${mesDesde}-01`) && isCalendarDate(`${mesHasta}-01`) && mesDesde <= mesHasta;
+      if (!validPeriod) return recordsReply({ ok: false, error: 'El rango de fechas no es válido.' }, 400);
+    }
     const { desde, hasta } = getDateRange({ mesDesde, mesHasta, fechaDesde, fechaHasta });
     const { desdeISO, hastaISO } = rangoSupabase(mesDesde, mesHasta, fechaDesde, fechaHasta);
 
     // Fetch en paralelo
-    const [gastos, mermaData, ventasData, controlPan] = await Promise.all([
-      fetchGastos(local, desde, hasta),
-      fetchMerma(local, desde, hasta),
-      fetchVentasSupabase(desdeISO, hastaISO),
-      fetchControlPan(desde, hasta),
-    ]);
+    const [gastos, mermaData, ventasData, controlPan] = preview
+      ? await loadPreviewProductionDashboard(preview, desde.toISOString().slice(0, 10), hasta.toISOString().slice(0, 10), local)
+      : await Promise.all([
+        fetchGastos(local, desde, hasta),
+        fetchMerma(local, desde, hasta),
+        fetchVentasSupabase(desdeISO, hastaISO),
+        fetchControlPan(desde, hasta),
+      ]);
 
     const HOY_ISO = hoyISOChile();
     const gastosFinDeMes = gastos;
@@ -824,6 +859,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      ...(preview ? { origenVentas: 'ficticio' } : {}),
       kpi: { totalVentas, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
       ventasPorMes,
       gastosPorMes,
@@ -839,9 +875,10 @@ export async function GET(req: NextRequest) {
       mesDesde,
       mesHasta,
       finDeMes,
-    });
+    }, preview ? { headers: { 'Cache-Control': 'private, no-store' } } : undefined);
 
   } catch (error: unknown) {
+    if (preview) return recordsReply({ ok: false, error: 'No se pudieron cargar los datos de Producción de la transición.' }, 503);
     const message = error instanceof Error ? error.message : 'Error desconocido';
     console.error('[produccion-data]', message);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -895,9 +932,16 @@ export interface ProduccionReportDataFull {
   totalVentas: number;
   gastos: number;
   deudaPendiente: number;
+  porDia?: Array<{ fecha: string; ventas: number; gastos: number }>;
 }
 
-export async function fetchProduccionForReport(fechaDesde: string, fechaHasta: string): Promise<ProduccionReportDataFull> {
+export async function fetchProduccionForReport(fechaDesde: string, fechaHasta: string, preview?: ProductionPreview): Promise<ProduccionReportDataFull> {
+  if (preview) {
+    const gastos = await loadPreviewProductionCosts(preview, fechaDesde, fechaHasta);
+    const { ventasData, controlPan, panExternoPorDia } = previewProductionRevenue(fechaDesde, fechaHasta);
+    return summarizeProduccionForReport(ventasData, gastos, controlPan, panExternoPorDia);
+  }
+
   const empty: ProduccionReportDataFull = {
     topProductos: [], totalPedidos: 0,
     ventasConectOca: 0, panExterno: 0, totalVentas: 0, gastos: 0, deudaPendiente: 0,
@@ -917,51 +961,72 @@ export async function fetchProduccionForReport(fechaDesde: string, fechaHasta: s
       fetchControlPan(desde, hasta),
     ]);
 
-    const { orders, items, productCategoryMap: prodCatMap, categoriasExcluidas } = ventasRes.status === 'fulfilled'
-      ? ventasRes.value
-      : { orders: [], items: [], productCategoryMap: {} as Record<string, string>, categoriasExcluidas: new Set<string>() };
-
-    // Antes esto era orders.reduce(...) sin descontar nada: el informe por
-    // correo incluía Bebidas y el resto de Distribuidora en las "ventas de
-    // Producción" mientras el dashboard sí las sacaba — dos números distintos
-    // para la misma métrica según de dónde se mirara. Mismo criterio acá.
-    const totalOrdersSum = orders.reduce((s, o) => s + Number(o.total ?? 0), 0);
-    const distribuidoraItems = items.reduce((s, item) => {
-      const productId = String(item.product_id ?? '');
-      const categoria = prodCatMap[productId] ?? 'Sin área';
-      if (!categoriasExcluidas.has(categoria)) return s;
-      return s + Number(item.quantity ?? 0) * Number(item.price ?? 0);
-    }, 0);
-    const ventasConectOca = totalOrdersSum - distribuidoraItems;
-    const totalPedidos    = orders.length;
-    const panExterno      = controlPanRes.status === 'fulfilled' ? (controlPanRes.value?.kpi.totalDeudaGenerada ?? 0) : 0;
-    const deudaPendiente  = controlPanRes.status === 'fulfilled' ? (controlPanRes.value?.kpi.saldoPendiente ?? 0) : 0;
-    // fetchGastosFacturas ya no corta por hoy (ver gastos.ts) — este reporte
-    // no tiene toggle, así que preserva el comportamiento de siempre acá.
-    const HOY_ISO_REPORTE = hoyISOChile();
-    const totalGastos     = gastosRes.status === 'fulfilled'
-      ? gastosRes.value.filter(r => r.fecha <= HOY_ISO_REPORTE).reduce((s, r) => s + r.monto, 0)
-      : 0;
-
-    const prodMap: Record<string, { nombre: string; categoria: string; unidades: number; ingresos: number }> = {};
-    for (const item of items) {
-      const nombre    = String(item.product_name ?? '(sin nombre)');
-      const cant      = Number(item.quantity ?? 0);
-      const precio    = Number(item.price    ?? 0);
-      const productId = String(item.product_id ?? '');
-      const categoria = prodCatMap[productId] ?? 'Sin área';
-      if (categoriasExcluidas.has(categoria)) continue;
-      if (!prodMap[nombre]) prodMap[nombre] = { nombre, categoria, unidades: 0, ingresos: 0 };
-      prodMap[nombre].unidades += cant;
-      prodMap[nombre].ingresos += cant * precio;
-    }
-    const topProductos = Object.values(prodMap)
-      .sort((a, b) => b.unidades - a.unidades)
-      .slice(0, 10);
-
-    return { topProductos, totalPedidos, ventasConectOca, panExterno, totalVentas: ventasConectOca + panExterno, gastos: totalGastos, deudaPendiente };
+    return summarizeProduccionForReport(
+      ventasRes.status === 'fulfilled' ? ventasRes.value : { orders: [], items: [], productCategoryMap: {}, categoriasExcluidas: new Set() },
+      gastosRes.status === 'fulfilled' ? gastosRes.value : [],
+      controlPanRes.status === 'fulfilled' ? controlPanRes.value : null,
+    );
   } catch (err) {
     console.error('[produccion-data] fetchProduccionForReport:', err);
     return empty;
   }
+}
+
+function summarizeProduccionForReport(
+  { orders, items, productCategoryMap, categoriasExcluidas }: Omit<Awaited<ReturnType<typeof fetchVentasSupabase>>, 'accountNameMap'>,
+  gastos: GastoFactura[],
+  controlPan: ControlPanData | null,
+  panExternoPorDia?: Record<string, number>,
+): ProduccionReportDataFull {
+  const porDia = panExternoPorDia && new Map<string, NonNullable<ProduccionReportDataFull['porDia']>[number]>();
+  const formatoDia = porDia && new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', dateStyle: 'short' });
+  function addDay(fecha: string, ventas: number, gastosDelDia: number) {
+    if (!porDia) return;
+    const dia = porDia.get(fecha) ?? { fecha, ventas: 0, gastos: 0 };
+    dia.ventas += ventas;
+    dia.gastos += gastosDelDia;
+    porDia.set(fecha, dia);
+  }
+
+  let totalOrdersSum = 0;
+  for (const order of orders) {
+    const total = Number(order.total ?? 0);
+    totalOrdersSum += total;
+    if (formatoDia) addDay(formatoDia.format(new Date(String(order.created_at))), total, 0);
+  }
+  let distribuidoraItems = 0;
+  const prodMap: Record<string, { nombre: string; categoria: string; unidades: number; ingresos: number }> = {};
+  for (const item of items) {
+    const nombre    = String(item.product_name ?? '(sin nombre)');
+    const cant      = Number(item.quantity ?? 0);
+    const precio    = Number(item.price ?? 0);
+    const categoria = productCategoryMap[String(item.product_id ?? '')] ?? 'Sin área';
+    if (categoriasExcluidas.has(categoria)) {
+      const subtotal = cant * precio;
+      distribuidoraItems += subtotal;
+      if (formatoDia) addDay(formatoDia.format(new Date(String(item.created_at))), -subtotal, 0);
+      continue;
+    }
+    if (!prodMap[nombre]) prodMap[nombre] = { nombre, categoria, unidades: 0, ingresos: 0 };
+    prodMap[nombre].unidades += cant;
+    prodMap[nombre].ingresos += cant * precio;
+  }
+  const topProductos = Object.values(prodMap).sort((a, b) => b.unidades - a.unidades).slice(0, 10);
+  const ventasConectOca = totalOrdersSum - distribuidoraItems;
+  const panExterno = controlPan?.kpi.totalDeudaGenerada ?? 0;
+  const hoy = hoyISOChile();
+  let totalGastos = 0;
+  for (const gasto of gastos) {
+    if (gasto.fecha > hoy) continue;
+    totalGastos += gasto.monto;
+    addDay(gasto.fecha, 0, gasto.monto);
+  }
+  if (panExternoPorDia) {
+    for (const [fecha, monto] of Object.entries(panExternoPorDia)) addDay(fecha, monto, 0);
+  }
+
+  return { topProductos, totalPedidos: orders.length, ventasConectOca, panExterno,
+    totalVentas: ventasConectOca + panExterno, gastos: totalGastos, deudaPendiente: controlPan?.kpi.saldoPendiente ?? 0,
+    ...(porDia ? { porDia: [...porDia.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)) } : {}),
+  };
 }

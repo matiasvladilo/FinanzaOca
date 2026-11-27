@@ -14,10 +14,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readSheet, getLocalesConfig } from '@/lib/google-sheets';
 import { requireAuth } from '@/lib/auth-api';
-import { parseMonto, parseFecha, getMesLabel, getPeriodoRange, findHeader, agruparMontosPorTexto,
-         normalizeRetiroCorporativo, esMermaCorporativa, esRetiroCorporativoConocido } from '@/lib/data/parsers';
+import { parseMonto, parseFecha, getMesLabel, getPeriodoRange, findHeader, agruparMontosPorTexto } from '@/lib/data/parsers';
 import { buildDateRange, filterByDateRange, toLocalISODate } from '@/lib/date-utils';
 import { withCacheSWR } from '@/lib/data/cache';
+import { isIsolatedWorkspace, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { financialBranchName } from '@/lib/gestion-locales/analysis-merge';
+import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
+import type { RecordsBranch } from '@/lib/gestion-locales/invoice-contract';
+import { loadPreviewMermaRows, normalizeMermaDescription } from '@/lib/gestion-locales/merma-analysis';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
 
 const COLORES_MERMA = ['#3B82F6', '#8B5CF6', '#06B6D4', '#10B981', '#F97316', '#EF4444', '#D1D5DB'];
 
@@ -65,11 +70,7 @@ async function fetchLocalMerma(nombre: string, sheetId: string, tab: string) {
     // con Tipo=Verdura por $192.500 en La Reina). Si el Tipo ya decía
     // Corporativo pero el nombre no está en el mapa (ej. "Otros", "asado"),
     // sólo se normaliza el nombre, sin tocar el tipo.
-    const esRetiro = esRetiroCorporativoConocido(productoRaw);
-    const tipo = esRetiro ? 'Corporativo' : tipoOriginal;
-    const producto = esRetiro
-      ? normalizeRetiroCorporativo(productoRaw)
-      : (esMermaCorporativa(tipoOriginal) ? normalizeRetiroCorporativo(productoRaw) : productoRaw);
+    const { producto, tipo } = normalizeMermaDescription(productoRaw, tipoOriginal);
     const monto = parseMonto(r[idx.monto] ?? '');
 
     if (!fechaParsed.date) {
@@ -104,6 +105,11 @@ async function fetchLocalMerma(nombre: string, sheetId: string, tab: string) {
   return { registros, sinFecha };
 }
 
+type MermaAnalysisRecord = Omit<Awaited<ReturnType<typeof fetchLocalMerma>>['registros'][number], 'id'> & {
+  id: number | string;
+  origenDatos?: 'sheets' | 'supabase';
+};
+
 /**
  * Histórico completo de merma, los 4 locales, sin filtrar por período.
  * La usa tanto GET ?scope=todo (el explorador de la página) como la
@@ -137,6 +143,8 @@ export async function fetchMermaHistoricoCompleto() {
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
+  const isolated = isIsolatedWorkspace();
+  const responseInit = isolated ? { headers: { 'Cache-Control': 'private, no-store' } } : undefined;
 
   try {
     const { searchParams } = req.nextUrl;
@@ -146,19 +154,39 @@ export async function GET(req: NextRequest) {
     const fechaHastaParam = searchParams.get('fechaHasta')  ?? '';
     const scopeParam      = searchParams.get('scope')       ?? '';
 
-    const locales = getLocalesConfig();
+    let previewRows: Awaited<ReturnType<typeof loadPreviewMermaRows>> | undefined;
+    let previewNames: string[] = [];
+    const locales = isolated ? [] : getLocalesConfig();
+    if (isolated) {
+      if (!usesAnalysisFixtures()) throw new Error('Faltan los cortes del análisis de prueba.');
+      const actor = getRecordsActor(auth.user);
+      if (!actor) return NextResponse.json({ ok: false, error: 'Acceso denegado' }, { ...responseInit, status: 403 });
+      const branch = resolveRecordsBranch(actor, localParam.toLowerCase() === 'todos' ? undefined : localParam);
+      if (!branch.ok) return NextResponse.json({ ok: false, error: 'Sucursal no disponible' }, {
+        ...responseInit, status: branch.reason === 'outside-scope' ? 403 : 400,
+      });
+      previewRows = await loadPreviewMermaRows(req.cookies.get(SESSION_COOKIE)?.value, branch.branch);
+      previewNames = actor.role === 'admin'
+        ? ['Todos', 'PV', 'La Reina', 'PT', 'Bilbao']
+        : [mermaBranchName(actor.branch)];
+    }
 
     // ── scope=todo: histórico completo, los 4 locales, sin filtrar ───────────
     // La lógica vive en fetchMermaHistoricoCompleto() (más abajo en este mismo
     // archivo) porque el asistente virtual también la necesita — evita que un
     // GET HTTP interno tenga que reimplementar el filtrado.
     if (scopeParam === 'todo') {
-      const registrosTodos = await fetchMermaHistoricoCompleto();
+      const registrosTodos = previewRows
+        ? [...previewRows].sort((a, b) => b.date.getTime() - a.date.getTime()).map(r => ({
+          id: `${r.local}-${r.id}`, producto: r.producto, tipo: r.tipo, monto: r.monto, fecha: r.fecha, local: r.local,
+          mesKey: `${r.anio}-${String(r.mes).padStart(2, '0')}`, origenDatos: r.origenDatos,
+        }))
+        : await fetchMermaHistoricoCompleto();
       return NextResponse.json({
         ok: true,
         registros: registrosTodos,
-        locales: ['Todos', ...locales.map(l => l.nombre)],
-      });
+        locales: isolated ? previewNames : ['Todos', ...locales.map(l => l.nombre)],
+      }, responseInit);
     }
 
     // Si se filtra por local específico, solo leer ese sheet
@@ -170,7 +198,7 @@ export async function GET(req: NextRequest) {
       localesALeer.map(l => fetchLocalMerma(l.nombre, l.id, l.tabs.merma))
     );
 
-    let registros = results.flatMap((r, i) => {
+    let registros: MermaAnalysisRecord[] = previewRows ?? results.flatMap((r, i) => {
       if (r.status === 'fulfilled') return r.value.registros;
       console.error(`[merma-data] Error leyendo ${localesALeer[i].nombre}:`, r.reason);
       return [];
@@ -215,10 +243,11 @@ export async function GET(req: NextRequest) {
     }
 
     // ── Locales disponibles ──────────────────────────────────────────────────
-    const localesDisponibles = ['Todos', ...locales.map(l => l.nombre)];
+    const localesDisponibles = isolated ? previewNames : ['Todos', ...locales.map(l => l.nombre)];
 
     // ── KPI ──────────────────────────────────────────────────────────────────
     const totalMerma = registros.reduce((s, r) => s + r.monto, 0);
+    if (isolated && !Number.isSafeInteger(totalMerma)) throw new Error('El total de Merma supera el rango de cálculo.');
 
     // ── Agrupado por mes ─────────────────────────────────────────────────────
     const porMes: Record<string, { mes: number; anio: number; monto: number }> = {};
@@ -259,6 +288,7 @@ export async function GET(req: NextRequest) {
       .map(r => ({
         id: `${r.local}-${r.id}`, producto: r.producto, tipo: r.tipo,
         monto: r.monto, fecha: r.fecha, local: r.local,
+        ...(r.origenDatos ? { origenDatos: r.origenDatos } : {}),
       }));
 
     return NextResponse.json({
@@ -279,12 +309,17 @@ export async function GET(req: NextRequest) {
       sinFecha,
       locales: localesDisponibles,
       filtros: { local: localParam, periodo: periodoParam },
-    });
+    }, responseInit);
 
   } catch (error: unknown) {
+    if (isolated) return NextResponse.json({ ok: false, error: 'No se pudo cargar Merma de staging.' }, { ...responseInit, status: 503 });
     const message = error instanceof Error ? error.message : 'Error desconocido';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
+}
+
+function mermaBranchName(branch: RecordsBranch) {
+  return branch === 'produccion' ? 'Producción' : financialBranchName(branch)!;
 }
 
 // ── Función reutilizable para informes ────────────────────────────────────────

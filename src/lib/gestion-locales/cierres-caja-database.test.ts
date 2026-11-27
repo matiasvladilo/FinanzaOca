@@ -12,7 +12,10 @@ const legacy = { role: 'authenticated', scope: 'admin', actor: 'legacy-prueba' }
 const createSql = 'SELECT public.gestion_locales_cierre_caja_crear($1, $2, $3, $4, $5, $6, $7) AS id';
 const cierresSql = 'SELECT id, branch, created_by FROM public.gestion_locales_cierres_caja';
 const auditSql = 'SELECT cierre_id, branch, actor FROM public.gestion_locales_cierre_events';
+const actionSql = 'SELECT public.gestion_locales_cierre_caja_accion($1, $2, $3, $4, $5, $6::jsonb)';
+const historical = { requestId: randomUUID(), fecha: '2022-12-01' };
 let db: PGlite;
+let historicalId: string;
 
 beforeAll(async () => {
   db = await PGlite.create('memory://');
@@ -35,12 +38,22 @@ beforeAll(async () => {
     '20261126150606_gestion_locales_facturas_pago.sql',
     '20261126205332_gestion_locales_facturas_acciones.sql',
     '20261126210122_gestion_locales_facturas_periodo_scope.sql',
+    '20261126211047_gestion_locales_traspasos.sql',
   ]) {
     await db.exec(readFileSync(new URL(migration, migrations), 'utf8'));
   }
   const cierreMigration = readdirSync(migrations).find((file) => file.endsWith('_gestion_locales_cierres_caja.sql'));
   if (!cierreMigration) throw new Error('No se encontró la migración de cierres de caja');
   await db.exec(readFileSync(new URL(cierreMigration, migrations), 'utf8'));
+  await db.exec('RESET ROLE');
+  historicalId = await create(bilbao, historical);
+  await db.exec('SET ROLE migration_owner');
+  const migrationFiles = readdirSync(migrations);
+  for (const suffix of ['_gestion_locales_merma.sql', '_gestion_locales_historial.sql', '_gestion_locales_cierre_caja_acciones.sql']) {
+    const file = migrationFiles.find((filename) => filename.endsWith(suffix));
+    if (!file) throw new Error('No se encontró la migración ' + suffix);
+    await db.exec(readFileSync(new URL(file, migrations), 'utf8'));
+  }
   await db.exec('RESET ROLE');
 }, 15000);
 
@@ -194,4 +207,100 @@ test('incluso el administrador necesita el RPC y no puede alterar el registro o 
   expect((await asRole(admin, (tx) => tx.query(
     'SELECT branch FROM public.gestion_locales_cierres_caja WHERE id = $1', [id],
   ))).rows).toEqual([{ branch: 'produccion' }]);
+});
+
+type ActionInput = { id: string; accion: string; revision?: number; branch?: string | null; motivo?: string; cambios?: object };
+const correction = { fecha: '2022-07-15', responsable: ' Titular ', efectivo: 0, tarjetas: 2000, transferencias: 1000 };
+
+function act(claims: object | null, {
+  id, accion, revision = 1, branch = 'bilbao', motivo = ' Revisado ', cambios,
+}: ActionInput, role?: Role) {
+  return asRole(claims, (tx) => tx.query(actionSql, [
+    id, branch, revision, accion, motivo, cambios ? JSON.stringify(cambios) : null,
+  ]), role);
+}
+
+function setPeriod(month: string, closed: boolean) {
+  return asRole(admin, (tx) => tx.query('SELECT public.gestion_locales_periodo_cambiar($1, $2, $3)', [
+    month, closed, 'Comprobación de período',
+  ]));
+}
+
+test('acepta registros históricos y conserva la creación original tras cambios', async () => {
+  const id = historicalId;
+  const initial = await asRole(bilbao, (tx) => tx.query(`
+    SELECT estado, solicitud, revision, updated_at = created_at AS same_time
+    FROM public.gestion_locales_cierres_caja WHERE id = $1
+  `, [id]));
+  expect(initial.rows).toEqual([{ estado: 'registrada', solicitud: null, revision: 1, same_time: true }]);
+
+  await act(admin, { id, accion: 'corregir', cambios: correction });
+  expect(await create(bilbao, historical)).toBe(id);
+  await expect(create(bilbao, { ...historical, ...correction })).rejects.toMatchObject({ code: '23505' });
+  await expect(create(admin, historical)).rejects.toMatchObject({ code: '23505' });
+  await setPeriod('2022-12-01', true);
+  expect(await create(bilbao, historical)).toBe(id);
+  await setPeriod('2022-12-01', false);
+});
+
+test('audita solicitudes, corrección, anulación y restauración con rama, motivo y valores', async () => {
+  const id = await create(bilbao, { fecha: '2022-04-14' });
+  await expect(act(bilbao, { id, accion: 'corregir', cambios: correction })).rejects.toMatchObject({ code: '42501' });
+  await expect(act(admin, { id, accion: 'solicitar_correccion' })).rejects.toMatchObject({ code: '42501' });
+  await expect(act(reina, { id, accion: 'solicitar_correccion' })).rejects.toMatchObject({ code: '42501' });
+  await expect(act(reina, { id, accion: 'solicitar_correccion', branch: 'la-reina' })).rejects.toMatchObject({ code: 'P0002' });
+  for (const role of ['anon', 'service_role'] as const) {
+    await expect(act(admin, { id, accion: 'anular' }, role)).rejects.toMatchObject({ code: '42501' });
+  }
+  await expect(act(legacy, { id, accion: 'anular' })).rejects.toMatchObject({ code: '42501' });
+  await act(bilbao, { id, accion: 'solicitar_correccion' });
+  await expect(act(admin, { id, accion: 'corregir', cambios: correction })).rejects.toMatchObject({ message: 'stale' });
+  await expect(act(admin, { id, accion: 'anular', revision: 2 })).rejects.toMatchObject({ message: 'invalid_state' });
+  await act(admin, { id, accion: 'corregir', branch: null, revision: 2, cambios: { ...correction, fecha: '2022-07-16' } });
+  await act(bilbao, { id, accion: 'solicitar_anulacion', revision: 3 });
+  await act(admin, { id, accion: 'rechazar', revision: 4 });
+  await act(admin, { id, accion: 'anular', revision: 5 });
+  await expect(create(admin, { fecha: '2022-07-16' })).rejects.toMatchObject({ code: '23505' });
+  await act(admin, { id, accion: 'restaurar', revision: 6 });
+  const auditSql = `
+    SELECT event_type, actor, reason, snapshot->>'estado' AS estado,
+      snapshot->>'solicitud' AS solicitud, snapshot->>'mes' AS mes,
+      previous_snapshot->>'total_ventas' AS anterior, snapshot->>'total_ventas' AS total
+    FROM public.gestion_locales_cierre_events WHERE cierre_id = $1 ORDER BY (snapshot->>'revision')::int
+  `;
+  expect((await asRole(bilbao, (tx) => tx.query(auditSql, [id]))).rows).toEqual([
+    { event_type: 'created', actor: 'bilbao-prueba', reason: null, estado: 'registrada', solicitud: null, mes: '4', anterior: null, total: '72500' },
+    { event_type: 'solicitar_correccion', actor: 'bilbao-prueba', reason: 'Revisado', estado: 'registrada', solicitud: 'correccion', mes: '4', anterior: '72500', total: '72500' },
+    { event_type: 'corregir', actor: 'admin-prueba', reason: 'Revisado', estado: 'registrada', solicitud: null, mes: '7', anterior: '72500', total: '3000' },
+    { event_type: 'solicitar_anulacion', actor: 'bilbao-prueba', reason: 'Revisado', estado: 'registrada', solicitud: 'anulacion', mes: '7', anterior: '3000', total: '3000' },
+    { event_type: 'rechazar', actor: 'admin-prueba', reason: 'Revisado', estado: 'registrada', solicitud: null, mes: '7', anterior: '3000', total: '3000' },
+    { event_type: 'anular', actor: 'admin-prueba', reason: 'Revisado', estado: 'anulada', solicitud: null, mes: '7', anterior: '3000', total: '3000' },
+    { event_type: 'restaurar', actor: 'admin-prueba', reason: 'Revisado', estado: 'registrada', solicitud: null, mes: '7', anterior: '3000', total: '3000' },
+  ]);
+  expect((await asRole(reina, (tx) => tx.query(auditSql, [id]))).rows).toEqual([]);
+});
+
+test('rechaza correcciones inválidas, fechas duplicadas y períodos cerrados de origen o destino', async () => {
+  const id = await create(bilbao, { fecha: '2022-09-14' });
+  await create(bilbao, { fecha: '2022-09-20' });
+  for (const invalid of [{ efectivo: 0.5 }, { efectivo: -1 }, { efectivo: '10' },
+    { tarjetas: Number.MAX_SAFE_INTEGER }, { responsable: ' ' }, { fecha: '2022-02-31' }, { fecha: '2999-01-01' }]) {
+    await expect(act(admin, { id, accion: 'corregir', cambios: { ...correction, ...invalid } })).rejects.toMatchObject({ code: '22023' });
+  }
+  await expect(act(admin, { id, accion: 'corregir', cambios: { ...correction, fecha: '2022-09-20' } }))
+    .rejects.toMatchObject({ code: '23505' });
+  await setPeriod('2022-10-01', true);
+  await expect(act(admin, { id, accion: 'corregir', cambios: { ...correction, fecha: '2022-10-02' } }))
+    .rejects.toMatchObject({ code: 'P0003' });
+  await setPeriod('2022-09-01', true);
+  await expect(act(admin, { id, accion: 'corregir', cambios: correction })).rejects.toMatchObject({ code: 'P0003' });
+  await expect(act(admin, { id, accion: 'anular' })).rejects.toMatchObject({ code: 'P0003' });
+  await act(bilbao, { id, accion: 'solicitar_anulacion' });
+  await act(admin, { id, accion: 'rechazar', revision: 2 });
+  await setPeriod('2022-09-01', false);
+  await act(admin, { id, accion: 'anular', revision: 3 });
+  await setPeriod('2022-09-01', true);
+  await expect(act(admin, { id, accion: 'restaurar', revision: 4 })).rejects.toMatchObject({ code: 'P0003' });
+  await setPeriod('2022-09-01', false);
+  await setPeriod('2022-10-01', false);
 });

@@ -5,6 +5,7 @@ import { verifySessionWithExpiry } from '@/lib/session';
 import { getRecordsActor, recordsClaims } from './authorization';
 
 const ACCESS_TOKEN_TTL_SECONDS = 60;
+export type RecordsTokenPurpose = 'records' | 'production-analysis';
 
 /** La clave se importa una vez. Solo se firman tokens para sesiones vigentes con acceso al módulo. */
 export async function createRecordsTokenIssuer({ projectRef, signingKey }: {
@@ -20,17 +21,25 @@ export async function createRecordsTokenIssuer({ projectRef, signingKey }: {
   const key = await importJWK({ ...signingKey, ext: false }, 'ES256');
   const issuer = `https://${projectRef}.supabase.co/auth/v1`;
 
-  return async function issueRecordsToken(sessionCookie: string | null | undefined): Promise<string | null> {
+  return async function issueRecordsToken(
+    sessionCookie: string | null | undefined, purpose: RecordsTokenPurpose = 'records',
+  ): Promise<string | null> {
     const session = await verifySessionWithExpiry(sessionCookie);
     if (!session) return null;
     const actor = getRecordsActor(session.user);
-    if (!actor) return null;
+    const claims = purpose === 'production-analysis'
+      ? (session.user.role === 'produccion' && session.user.username.trim() && {
+        role: 'authenticated',
+        finanza_oca: { purpose: 'gestion-locales-analisis-produccion', scope: 'produccion', actor: session.user.username },
+      })
+      : (actor && recordsClaims(actor));
+    if (!claims) return null;
 
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = Math.min(issuedAt + ACCESS_TOKEN_TTL_SECONDS, Math.floor(session.expiresAt));
     if (expiresAt <= issuedAt) return null;
 
-    return new SignJWT(recordsClaims(actor))
+    return new SignJWT(claims)
       .setProtectedHeader({ alg: 'ES256', typ: 'JWT', kid })
       .setIssuer(issuer)
       .setAudience('authenticated')

@@ -15,12 +15,30 @@ const transfer = (id: string, fecha_imputacion: string, overrides: Partial<Analy
   id, fecha_imputacion, origen: 'la-reina', destino: 'bilbao', monto: 400000, factura_id: null, ...overrides,
 });
 
-test('valida cortes inclusivos por cada local atendido por Ventas', () => {
+test('valida cortes inclusivos por cada sucursal, incluida Producción', () => {
   expect(parseExpenseCutovers(undefined)).toBeNull();
   expect(parseExpenseCutovers(JSON.stringify(cutovers))).toEqual(cutovers);
-  for (const invalid of ['{}', 'null', '[]', '{"unknown":"2026-09-01"}', '{"bilbao":"2026-02-31"}', '{"produccion":"2026-09-01"}']) {
+  expect(parseExpenseCutovers('{"produccion":"2026-09-01"}')).toEqual({ produccion: '2026-09-01' });
+  for (const invalid of ['{}', 'null', '[]', '{"unknown":"2026-09-01"}', '{"bilbao":"2026-02-31"}']) {
     expect(() => parseExpenseCutovers(invalid)).toThrow();
   }
+});
+
+test('mantiene Producción en su vista y distribuye ambos lados del traspaso entre vistas', () => {
+  const produccionCutovers = { ...cutovers, produccion: '2026-09-04' };
+  const invoices = [invoice('produccion', 'produccion', '2026-09-04', 1000000)];
+  const transfers = [
+    transfer('antes-del-corte', '2026-09-03', { origen: 'produccion' }),
+    transfer('vigente', '2026-09-04', { origen: 'produccion' }),
+  ];
+
+  const retail = mergeAnalysisExpenses([], invoices, transfers, produccionCutovers, null);
+  const production = mergeAnalysisExpenses([], invoices, transfers, produccionCutovers, 'produccion', { includeProduction: true });
+  expect(retail.map(({ sucursal, monto }) => ({ sucursal, monto }))).toEqual([{ sucursal: 'Bilbao', monto: 400000 }]);
+  expect(production.map(({ sucursal, monto }) => ({ sucursal, monto }))).toEqual([
+    { sucursal: 'Producción', monto: 1000000 }, { sucursal: 'Producción', monto: -400000 },
+  ]);
+  expect([...retail, ...production].reduce((total, row) => total + row.monto, 0)).toBe(1000000);
 });
 
 test('el corte es exclusivo entre las fuentes y conserva toda la planilla de un local pendiente', () => {

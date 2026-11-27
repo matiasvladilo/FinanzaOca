@@ -8,8 +8,11 @@ import { requireAreaSession } from '@/lib/session-page';
 export const metadata = { title: 'Ingreso de registros | FinanzasOca' };
 
 const modules = [
-  { title: 'Merma', icon: Trash2 },
-  { title: 'Historial', icon: History },
+  { id: 'facturas', title: 'Facturas', icon: FileText, description: 'Registra y consulta facturas por sucursal.' },
+  { id: 'traspasos', title: 'Traspasos financieros', icon: ArrowRightLeft, description: 'Redistribuye y revisa gastos entre sucursales.' },
+  { id: 'cierre-caja', title: 'Cierre de caja', icon: ClipboardList, description: 'Registra las ventas del día y consulta los cierres por sucursal.' },
+  { id: 'merma', title: 'Merma', icon: Trash2, description: 'Registra mermas y consulta sus ajustes por sucursal.' },
+  { id: 'historial', title: 'Historial', icon: History, description: 'Consulta los cambios, motivos y usuarios que los registraron.' },
 ];
 
 export default async function RegistrosPage() {
@@ -29,66 +32,28 @@ export default async function RegistrosPage() {
           <Store aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--brand-navy)]" />
           {branch ? `Sucursal asignada: ${scope}` : scope}
         </p>
-        <Link
-          href="/registros/facturas"
-          prefetch={false}
-          aria-labelledby="registros-facturas-titulo"
-          aria-describedby="registros-facturas-descripcion"
-          className="mb-4 flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
-        >
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
-            <FileText aria-hidden="true" className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="registros-facturas-titulo" className="text-base font-bold">Facturas</h2>
-            <p id="registros-facturas-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Registra y consulta facturas por sucursal.</p>
-          </div>
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
-        </Link>
-        <Link
-          href="/registros/traspasos"
-          prefetch={false}
-          aria-labelledby="registros-traspasos-titulo"
-          aria-describedby="registros-traspasos-descripcion"
-          className="mb-4 flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
-        >
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
-            <ArrowRightLeft aria-hidden="true" className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="registros-traspasos-titulo" className="text-base font-bold">Traspasos financieros</h2>
-            <p id="registros-traspasos-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Redistribuye y revisa gastos entre sucursales.</p>
-          </div>
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
-        </Link>
-        <Link
-          href="/registros/cierre-caja"
-          prefetch={false}
-          aria-labelledby="registros-cierre-titulo"
-          aria-describedby="registros-cierre-descripcion"
-          className="mb-4 flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
-        >
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
-            <ClipboardList aria-hidden="true" className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="registros-cierre-titulo" className="text-base font-bold">Cierre de caja</h2>
-            <p id="registros-cierre-descripcion" className="mt-0.5 text-sm text-[var(--text-2)]">Registra las ventas del día y consulta los cierres por sucursal.</p>
-          </div>
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
-        </Link>
-        <section aria-labelledby="registros-modulos" className="rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] sm:p-6">
-          <h2 id="registros-modulos" className="text-base font-bold">Módulos en preparación</h2>
-          <p className="mb-4 mt-1 text-sm text-[var(--text-2)]">Los formularios y el historial se habilitarán por etapas.</p>
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {modules.map(({ title, icon: Icon }) => (
-              <li key={title} className="flex min-h-11 items-center gap-3 rounded-xl border border-[var(--border-2)] px-3 py-2 text-sm font-medium">
-                <Icon aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
-                {title}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <ul className="space-y-4">
+          {modules.map(({ id, title, description, icon: Icon }) => (
+            <li key={id}>
+              <Link
+                href={`/registros/${id}`}
+                prefetch={false}
+                aria-labelledby={`registros-${id}-titulo`}
+                aria-describedby={`registros-${id}-descripcion`}
+                className="flex min-h-11 items-center gap-3 rounded-2xl border border-[var(--border-2)] bg-[var(--card)] p-4 shadow-[var(--card-shadow)] hover:border-[var(--brand-navy-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-navy)] sm:p-6"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--active-bg)] text-[var(--brand-navy)]">
+                  <Icon aria-hidden="true" className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 id={`registros-${id}-titulo`} className="text-base font-bold">{title}</h2>
+                  <p id={`registros-${id}-descripcion`} className="mt-0.5 text-sm text-[var(--text-2)]">{description}</p>
+                </div>
+                <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-navy)]" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       </main>
     </>
   );

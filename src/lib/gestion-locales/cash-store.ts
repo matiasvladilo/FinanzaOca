@@ -1,10 +1,22 @@
 import 'server-only';
 
-import { CASH_PAGE_SIZE, type CashDraft, type CashRecord } from './cash-contract';
+import { CASH_PAGE_SIZE, type CashAction, type CashDraft, type CashFields, type CashRecord } from './cash-contract';
 import type { RecordsBranch } from './invoice-contract';
 import { openRecordsRelay, RecordsStoreError } from './records-staging';
 
-const columns = 'id,sucursal:branch,fecha,responsable,efectivo,tarjetas,transferencias,totalVentas:total_ventas,mes,creadoPor:created_by,creadoEn:created_at';
+const columns = [
+  'id', 'sucursal:branch', 'fecha', 'responsable', 'efectivo', 'tarjetas', 'transferencias', 'totalVentas:total_ventas',
+  'mes', 'estado', 'solicitud', 'revision', 'creadoPor:created_by', 'creadoEn:created_at', 'actualizadoEn:updated_at',
+].join(',');
+
+type ActionInput = {
+  id: string;
+  sucursal: RecordsBranch | null;
+  revision: number;
+  accion: CashAction;
+  motivo: string;
+  cambios: CashFields | null;
+};
 
 export async function openCashStore(session: string | undefined) {
   const { call, readRows } = await openRecordsRelay(session, '/cierres');
@@ -30,6 +42,11 @@ export async function openCashStore(session: string | undefined) {
       });
       if (typeof id !== 'string') throw new RecordsStoreError('upstream');
       return id;
+    },
+    async applyAction({ id, sucursal, revision, accion, motivo, cambios }: ActionInput) {
+      await call('/accion', null, {
+        p_id: id, p_sucursal: sucursal, p_revision: revision, p_accion: accion, p_motivo: motivo, p_cambios: cambios,
+      });
     },
   };
 }
