@@ -281,7 +281,7 @@ Campos compatibles con la estructura histórica:
 - número de cheque (obligatorio para Cheque);
 - medio de pago: Cheque, Transferencia o Tarjeta. Puede quedar sin definir;
 - total factura;
-- fecha de emisión;
+- fecha de vencimiento (campo `fecha_emision`);
 - estado o información de pago;
 - número de factura;
 - mes.
@@ -290,7 +290,8 @@ Reglas:
 
 - La factura se ingresa por su monto original completo.
 - Los traspasos no se descuentan manualmente del monto de la factura.
-- La fecha de emisión es obligatoria y determina el mes financiero, en línea con la lectura histórica de Ventas. Se conserva por separado la fecha informada en el registro.
+- El campo `fecha_emision` contiene la **fecha de vencimiento**, es obligatorio y determina el mes financiero: el negocio se mide por caja, así que el gasto se imputa por cobro y no por recepción. El identificador conserva el nombre `fecha_emision` porque replica la columna `FECHA_EMITIDA` de la planilla histórica de Ventas, que ya usaba ese nombre para el vencimiento. En la interfaz se muestra como «Fecha de vencimiento».
+- El campo `fecha` es la **fecha de ingreso**: cuándo llega el producto. No influye en el mes financiero. En la interfaz se muestra como «Fecha de ingreso».
 - Se validan duplicidades de folio por sucursal, tipo y proveedor, normalizando espacios y mayúsculas.
 - El subtipo se asigna automáticamente. El número de cheque se guarda como texto para conservar los ceros iniciales. El formulario solo lo muestra y exige al seleccionar Cheque.
 - Debe existir trazabilidad y vínculo con los traspasos financieros.

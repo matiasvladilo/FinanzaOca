@@ -22,7 +22,7 @@ const snapshotLabels: Record<string, string> = {
   proveedor: 'Proveedor', numero_factura: 'Número de factura', total_factura: 'Total factura',
   tipo: 'Tipo', subtipo: 'Subtipo', medio_pago: 'Medio de pago', numero_cheque: 'Número de cheque',
   producto: 'Producto o descripción', monto: 'Monto', estado: 'Estado', solicitud: 'Solicitud',
-  fecha: 'Fecha del registro', fecha_emision: 'Fecha de emisión', fecha_imputacion: 'Fecha de imputación',
+  fecha: 'Fecha de ingreso', fecha_emision: 'Fecha de vencimiento', fecha_imputacion: 'Fecha de imputación',
   responsable: 'Responsable', total_ventas: 'Total ventas', efectivo: 'Efectivo final', tarjetas: 'Tarjetas',
   transferencias: 'Transferencias', observacion: 'Observación', confirmed_by: 'Confirmado por', cerrado: 'Período cerrado',
 };

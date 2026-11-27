@@ -26,7 +26,7 @@ const eventLabels: Record<InvoiceEvent['tipo'], string> = {
   rechazar: 'Solicitud rechazada',
 };
 const snapshotLabels = {
-  fecha: 'Fecha del registro', fechaEmision: 'Fecha de emisión', tipo: 'Tipo', proveedor: 'Proveedor o emisor',
+  fecha: 'Fecha de ingreso', fechaEmision: 'Fecha de vencimiento', tipo: 'Tipo', proveedor: 'Proveedor o emisor',
   totalFactura: 'Total factura (CLP)', numeroFactura: 'Número de factura', medioPago: 'Medio de pago',
   numeroCheque: 'Número de cheque', informacionPago: 'Información de pago', estado: 'Estado', solicitud: 'Solicitud',
 } as const satisfies Partial<Record<keyof InvoiceSnapshot, string>>;

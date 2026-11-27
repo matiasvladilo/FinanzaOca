@@ -17,18 +17,20 @@ type FieldProps = {
   initialValue?: string | number | null;
   selection?: { value: string; onChange: React.ChangeEventHandler<HTMLSelectElement> };
   type?: 'text' | 'date' | 'number';
+  hint?: string;
 };
 
-export function Field({ name, label, errors, className = '', required, maxLength, children, initialValue, selection, type = 'text' }: FieldProps) {
+export function Field({ name, label, errors, className = '', required, maxLength, children, initialValue, selection, type = 'text', hint }: FieldProps) {
   const id = useId();
   const error = errors?.[name];
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
   const props = {
     id,
     name,
     required,
     className: controlClass,
     'aria-invalid': error ? true : undefined,
-    'aria-describedby': error ? `${id}-error` : undefined,
+    'aria-describedby': describedBy || undefined,
   };
 
   return (
@@ -40,6 +42,7 @@ export function Field({ name, label, errors, className = '', required, maxLength
       {children ? <select {...props} {...(selection ?? { defaultValue: initialValue ?? '' })}>{children}</select> : (
         <input {...props} type={type} defaultValue={initialValue ?? undefined} maxLength={maxLength} {...(type === 'number' ? { min: 1, step: 1, inputMode: 'numeric' } : {})} />
       )}
+      {hint && <p id={`${id}-hint`} className="mt-1 text-[12px] text-[var(--text-2)]">{hint}</p>}
       {error && <p id={`${id}-error`} className="mt-1 text-[13px] text-[var(--risk-text)]">{error}</p>}
     </div>
   );
@@ -58,8 +61,10 @@ export function InvoiceFields({
     <>
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
         {branchField}
-        <Field name="fecha" label="Fecha del registro" type="date" errors={errors} initialValue={invoice?.fecha} required />
-        <Field name="fechaEmision" label="Fecha de emisión" type="date" errors={errors} initialValue={invoice?.fechaEmision} required />
+        <Field name="fecha" label="Fecha de ingreso" type="date" errors={errors} initialValue={invoice?.fecha} required
+          hint="Cuando llega el producto." />
+        <Field name="fechaEmision" label="Fecha de vencimiento" type="date" errors={errors} initialValue={invoice?.fechaEmision} required
+          hint="Define el mes financiero." />
         <Field name="tipo" label="Tipo" errors={errors} initialValue={invoice?.tipo} required>
           <option value="" disabled>Elige un tipo</option>
           <option value="GASTO">Gasto</option>

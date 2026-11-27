@@ -50,9 +50,9 @@ function InvoiceList({ records, active, onOpen }: { records: InvoiceRecord[]; ac
             </div>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
               <div><dt className="text-[var(--text-2)]">Sucursal</dt><dd>{branchLabel(invoice.sucursal)}</dd></div>
-              <div><dt className="text-[var(--text-2)]">Fecha de emisión</dt><dd><InvoiceDate value={invoice.fechaEmision} /></dd></div>
+              <div><dt className="text-[var(--text-2)]">Fecha de vencimiento</dt><dd><InvoiceDate value={invoice.fechaEmision} /></dd></div>
               <div><dt className="text-[var(--text-2)]">Tipo</dt><dd>{typeLabel[invoice.tipo]}</dd></div>
-              <div><dt className="text-[var(--text-2)]">Fecha del registro</dt><dd><InvoiceDate value={invoice.fecha} /></dd></div>
+              <div><dt className="text-[var(--text-2)]">Fecha de ingreso</dt><dd><InvoiceDate value={invoice.fecha} /></dd></div>
             </dl>
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatus status={invoice.estado} />
@@ -66,7 +66,7 @@ function InvoiceList({ records, active, onOpen }: { records: InvoiceRecord[]; ac
           <tr>
             <th scope="col" className="w-[26%] py-3 pl-5 pr-2">Proveedor o emisor</th>
             <th scope="col" className="w-[17%] px-2 py-3">Sucursal</th>
-            <th scope="col" className="w-[16%] px-2 py-3">Emisión / registro</th>
+            <th scope="col" className="w-[16%] px-2 py-3">Vencimiento / ingreso</th>
             <th scope="col" className="w-[10%] px-2 py-3">Tipo</th>
             <th scope="col" className="w-[15%] px-2 py-3 text-right">Total (CLP)</th>
             <th scope="col" className="w-[16%] py-3 pl-2 pr-5 text-right">Estado</th>
@@ -81,8 +81,8 @@ function InvoiceList({ records, active, onOpen }: { records: InvoiceRecord[]; ac
               </th>
               <td className="px-2 py-3 [overflow-wrap:anywhere]">{branchLabel(invoice.sucursal)}</td>
               <td className="px-2 py-3">
-                <p><span className="sr-only">Emisión </span><InvoiceDate value={invoice.fechaEmision} /></p>
-                <p className="mt-0.5 text-xs text-[var(--text-2)]">Registro <InvoiceDate value={invoice.fecha} /></p>
+                <p><span className="sr-only">Vencimiento </span><InvoiceDate value={invoice.fechaEmision} /></p>
+                <p className="mt-0.5 text-xs text-[var(--text-2)]">Ingreso <InvoiceDate value={invoice.fecha} /></p>
               </td>
               <td className="px-2 py-3">{typeLabel[invoice.tipo]}</td>
               <td className="px-2 py-3 text-right font-semibold tabular-nums [overflow-wrap:anywhere]">{currency.format(invoice.totalFactura)}</td>

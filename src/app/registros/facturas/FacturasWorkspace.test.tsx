@@ -46,8 +46,8 @@ function mockedApi(
 }
 
 async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText('Fecha del registro'), '2026-11-26');
-  await user.type(screen.getByLabelText('Fecha de emisión'), '2026-11-24');
+  await user.type(screen.getByLabelText('Fecha de ingreso'), '2026-11-26');
+  await user.type(screen.getByLabelText('Fecha de vencimiento'), '2026-11-24');
   await user.selectOptions(screen.getByLabelText('Tipo'), 'GASTO');
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Proveedor ficticio');
   await user.type(screen.getByLabelText('Total factura (CLP)'), '15000');
@@ -188,7 +188,7 @@ test('cambiar la emisión retira la autorización concedida para un mes distinto
   await user.type(within(detail).getByLabelText('Motivo'), 'Revisar la emisión');
   await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
   await user.click(await screen.findByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' }));
-  fireEvent.change(within(detail).getByLabelText('Fecha de emisión'), { target: { value: '2026-12-24' } });
+  fireEvent.change(within(detail).getByLabelText('Fecha de vencimiento'), { target: { value: '2026-12-24' } });
   expect(screen.queryByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' })).not.toBeInTheDocument();
   await user.click(within(detail).getByRole('button', { name: 'Guardar corrección' }));
   expect(await screen.findByText('Corrección guardada.')).toBeInTheDocument();
@@ -207,7 +207,7 @@ test('señala los campos obligatorios y no envía una factura incompleta', async
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Revisa los campos indicados.');
   expect(screen.getByLabelText('Sucursal')).toHaveAccessibleDescription('Elige la sucursal de la factura.');
-  expect(screen.getByLabelText('Fecha de emisión')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('Fecha de vencimiento')).toHaveAttribute('aria-invalid', 'true');
   expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
 });
 
