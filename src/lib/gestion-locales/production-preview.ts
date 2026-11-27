@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { ControlPanData } from '@/app/api/produccion-data/route';
+import type { ControlPanData } from '@/app/api/produccion-data/handler';
 import type { GastoFactura } from '@/lib/data/gastos';
 import { mergeAnalysisExpenses, type ExpenseCutovers } from './analysis-merge';
 import { loadAnalysisRows, loadMermaAnalysisRows } from './analysis-store';

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { MermaReportData } from '@/app/api/merma-data/route';
+import type { MermaReportData } from '@/app/api/merma-data/handler';
 import { agruparMontosPorTexto, esMermaCorporativa, esRetiroCorporativoConocido, normalizeRetiroCorporativo } from '@/lib/data/parsers';
 import { buildDateRange, filterByDateRange } from '@/lib/date-utils';
 import { cutoverFor, financialBranchName, parseExpenseCutovers } from './analysis-merge';

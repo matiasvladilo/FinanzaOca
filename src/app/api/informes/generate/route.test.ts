@@ -13,11 +13,11 @@ const sources = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/app/api/cierre-caja/route', () => ({ GET: sources.previewCash, fetchCierreCajaData: sources.legacyCash }));
-vi.mock('@/app/api/ventas/route', () => ({ GET: sources.previewExpenses, fetchVentasData: sources.legacyExpenses }));
-vi.mock('@/app/api/merma-data/route', () => ({ fetchMermaForReport: sources.legacyMerma }));
+vi.mock('@/app/api/cierre-caja/handler', () => ({ GET: sources.previewCash, fetchCierreCajaData: sources.legacyCash }));
+vi.mock('@/app/api/ventas/handler', () => ({ GET: sources.previewExpenses, fetchVentasData: sources.legacyExpenses }));
+vi.mock('@/app/api/merma-data/handler', () => ({ fetchMermaForReport: sources.legacyMerma }));
 vi.mock('@/lib/gestion-locales/merma-analysis', () => ({ fetchPreviewMermaForReport: sources.previewMerma }));
-vi.mock('@/app/api/produccion-data/route', () => ({ fetchProduccionForReport: sources.production }));
+vi.mock('@/app/api/produccion-data/handler', () => ({ fetchProduccionForReport: sources.production }));
 vi.mock('@/lib/gasto-fijo', () => ({ fetchGastoFijoForReport: sources.fixed, fetchGastoIndirectoForReport: sources.indirect }));
 vi.mock('@/lib/google-sheets', () => ({ getDistribuidoraConfig: sources.distribuidora }));
 vi.mock('@/lib/report-settings', () => ({ getReportSettings: sources.reportSettings }));

@@ -18,7 +18,8 @@ vi.mock('@/lib/data/cache', () => ({ withCacheSWR: (_key: string, loader: () => 
 import { loadAnalysisRows } from '@/lib/gestion-locales/analysis-store';
 import { signSession } from '@/lib/session';
 import { SESSION_COOKIE } from '@/lib/session-cookies';
-import { GET, agregarGastos, type RegistroFactura } from './route';
+import { GET } from './route';
+import { agregarGastos, type RegistroFactura } from './handler';
 
 function factura(overrides: Partial<RegistroFactura>): RegistroFactura {
   return {

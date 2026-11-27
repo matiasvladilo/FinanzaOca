@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { RegistroFactura } from '@/app/api/ventas/route';
+import type { RegistroFactura } from '@/app/api/ventas/handler';
 import type { AnalysisInvoice, AnalysisTransfer } from './analysis-store';
 import { mergeAnalysisExpenses, parseExpenseCutovers } from './analysis-merge';
 

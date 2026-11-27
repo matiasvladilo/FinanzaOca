@@ -30,4 +30,12 @@ En la vista de Producción, septiembre muestra $1.180.000 de ventas ficticias, $
 - El informe y el cron de prueba devolvieron una vista previa con cero correos enviados. El perfil de Producción leyó solo su análisis con los permisos de la sesión existente.
 - Pasaron 274 pruebas de Vitest y 47 de scripts. Cinco pruebas remotas opcionales de Vitest quedaron omitidas en la ejecución local. Los flujos remotos se comprobaron por separado contra staging. Pasó TypeScript del código fuente y la revisión de ESLint encontró cero diagnósticos nuevos.
 
-Los cortes y las ventas ficticias se usan solo en staging. La comprobación global de tipos de Next sigue señalando exportaciones auxiliares heredadas en rutas financieras. La puesta en producción requiere verificar la compilación de despliegue y confirmar las fuentes, los cortes reales y el envío de informes.
+## Validación de la compilación
+
+Las seis rutas financieras afectadas delegan al mismo código desde sus respectivos módulos internos. Next.js conserva cada ruta y la configuración de ejecución de informes. TypeScript carga explícitamente los tipos globales de Node y React en el worktree.
+
+Pasaron la comprobación global de TypeScript, el comando estándar `npm run build` y la compilación con Webpack. Se usó una copia temporal con la red externa bloqueada, la fuente Inter de Google Fonts disponible localmente y el entorno sin credenciales operativas. Las pruebas de aplicación y los recorridos de staging volvieron a pasar.
+
+La compilación estándar arrancó con `next start`. El login devolvió HTTP 200. Una visita a Registros sin sesión redirigió al login y la generación de informes sin sesión devolvió HTTP 401.
+
+Los cortes y las ventas ficticias se usan solo en staging. La validación de un despliegue requiere confirmar el destino de los registros, las fuentes reales de Producción, los cortes por sucursal y la configuración de envío de informes.

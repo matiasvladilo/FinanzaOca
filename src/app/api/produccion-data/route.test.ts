@@ -16,7 +16,8 @@ vi.mock('@/lib/gestion-locales/analysis-store', () => ({
 }));
 vi.mock('server-only', () => ({}));
 
-import { calcularVentasPorMes, fetchControlPan, fetchProduccionForReport, GET } from './route';
+import { GET } from './route';
+import { calcularVentasPorMes, fetchControlPan, fetchProduccionForReport } from './handler';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 import { getSupabaseClient } from '@/lib/supabase';
 import { requireAuth } from '@/lib/auth-api';

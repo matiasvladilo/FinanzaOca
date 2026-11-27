@@ -1,4 +1,4 @@
-import type { RegistroFactura } from '@/app/api/ventas/route';
+import type { RegistroFactura } from '@/app/api/ventas/handler';
 import type { AnalysisInvoice, AnalysisTransfer } from './analysis-store';
 import { normalizeBranch } from './authorization';
 import type { RecordsBranch } from './invoice-contract';

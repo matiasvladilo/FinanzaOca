@@ -7,12 +7,12 @@
  * chat) llaman funciones en el mismo proceso — nunca HTTP interno.
  */
 
-import { fetchDistribuidoraForReport } from '@/app/api/informes/generate/route';
-import { fetchMermaHistoricoCompleto } from '@/app/api/merma-data/route';
-import { fetchVentasData } from '@/app/api/ventas/route';
-import { buscarProductoPorNombre, fetchProduccionForReport } from '@/app/api/produccion-data/route';
+import { fetchDistribuidoraForReport } from '@/app/api/informes/generate/handler';
+import { fetchMermaHistoricoCompleto } from '@/app/api/merma-data/handler';
+import { fetchVentasData } from '@/app/api/ventas/handler';
+import { buscarProductoPorNombre, fetchProduccionForReport } from '@/app/api/produccion-data/handler';
 import { fetchGastoFijoForReport, fetchGastoIndirectoForReport } from '@/lib/gasto-fijo';
-import { fetchPresupuesto } from '@/app/api/presupuesto/route';
+import { fetchPresupuesto } from '@/app/api/presupuesto/handler';
 import { normalizeProveedorName, normalizeLocalName, claveAgrupacion } from '@/lib/data/parsers';
 
 function str(v: unknown): string {

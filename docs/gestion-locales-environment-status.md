@@ -53,6 +53,7 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Implementar Historial general con alcance por rol, sucursal y participación.
 - [x] Integrar Producción y los informes en la vista aislada de transición. [Datos y verificación](superpowers/plans/2026-11-27-gestion-locales-cierre-mvp.md)
 - [x] Probar los flujos en localhost con las cuentas existentes y verificar permisos y cálculos en Supabase staging.
-- [ ] Antes de un despliegue, confirmar cortes reales, fuentes de Producción, compilación de despliegue y configuración de envíos.
+- [x] Resolver la validación global de tipos y verificar `npm run build` en una copia aislada. También pasó la compilación con Webpack.
+- [ ] Antes de un despliegue, confirmar el destino de registros, las fuentes de Producción, los cortes reales y la configuración de envío.
 
 El lanzador de pruebas sirve la aplicación en el puerto 3100 y conecta solamente con `gestion-locales-staging`. El entorno quedó disponible para revisión local.
