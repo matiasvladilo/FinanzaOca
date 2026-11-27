@@ -1,5 +1,7 @@
 # Estado del entorno de Gestión de Locales
 
+Para retomar el trabajo desde otra sesión, consulta [CLAUDE.md](../CLAUDE.md).
+
 La rama `codex/gestion-locales` tiene un entorno local verificado en macOS. La prueba del 25 de noviembre de 2026 obtuvo HTTP 200 en `/login` con las conexiones salientes bloqueadas.
 
 - [x] Worktree `<FinanzaOca>/.worktrees/gestion-locales`, creado desde `26e57a2`.
