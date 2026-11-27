@@ -499,3 +499,20 @@ La integración no se considera terminada hasta demostrar que:
 - No aplicar la nueva fórmula de traspasos retroactivamente al histórico.
 - No asumir que ocultar datos en React equivale a autorización.
 - No declarar validada la seguridad de base de datos si las pruebas usaron una clave que omite RLS.
+
+## 17. Validación antes de habilitar datos reales
+
+Se comprobó mediante metadatos de Supabase que `gestion-locales-staging` está activa, pertenece al proyecto existente, es independiente de la rama principal y se creó sin copiar sus datos. Las diez migraciones versionadas de Gestión de Locales coinciden con las de staging. El destino de un despliegue sigue pendiente de confirmación. El adaptador de escritura actual está habilitado para la vista local de staging.
+
+| Uso | Origen identificado en el código | Qué falta confirmar |
+| --- | --- | --- |
+| Histórico de las cuatro sucursales | `SHEET_LA_REINA_ID`, `SHEET_PV_ID`, `SHEET_PT_ID`, `SHEET_BILBAO_ID` | Planilla, pestañas y último día de captura de cada local |
+| Costos y mermas de Producción | `SHEET_PRODUCCION_ID` | Planilla y corte de Producción |
+| Pedidos y productos de Producción | ConectOca con `SUPABASE_URL`, pedidos e ítems de pedido | Conexión autorizada y conciliación de ventas netas |
+| Pan Externo | Proyecto separado con `CONTROLPAN_SUPABASE_URL`, salidas y pagos | Conexión autorizada y conciliación de los importes |
+| Registros nuevos | Destino de Supabase con las migraciones del módulo | Rama de destino y acceso con sesión firmada y RLS |
+| Informes programados | Netlify, Netlify Blobs y Resend | URL del sitio, interruptores, remitente verificado y grupos de destinatarios |
+
+Las fechas de corte confirmadas se concilian por sucursal para el día anterior, el día del corte y el siguiente. Los traspasos se incorporan desde el corte de ambos locales y se comprueban con su ajuste de origen y destino.
+
+Las funciones programadas del worktree transmiten la credencial del cron por cabecera. Distinguen informes omitidos, enviados y con entrega parcial. Una falla de lectura de los interruptores detiene el envío programado. Si la versión instalada registra la URL completa del cron, la rotación de esa credencial forma parte del cambio autorizado. Primero se valida la generación en vista previa y después se confirma una entrega a un destinatario de prueba autorizado.

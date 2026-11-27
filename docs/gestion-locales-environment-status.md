@@ -54,6 +54,8 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Integrar Producción y los informes en la vista aislada de transición. [Datos y verificación](superpowers/plans/2026-11-27-gestion-locales-cierre-mvp.md)
 - [x] Probar los flujos en localhost con las cuentas existentes y verificar permisos y cálculos en Supabase staging.
 - [x] Resolver la validación global de tipos y verificar `npm run build` en una copia aislada. También pasó la compilación con Webpack.
-- [ ] Antes de un despliegue, confirmar el destino de registros, las fuentes de Producción, los cortes reales y la configuración de envío.
+- [x] Verificar el destino aislado y las diez migraciones, identificar las fuentes por configuración y probar los disparadores de informes con servicios simulados. [Validación antes de habilitar datos reales](gestion-locales.md#17-validación-antes-de-habilitar-datos-reales)
+- [ ] Confirmar la rama de destino, las conexiones de Producción y las fechas de corte reales por sucursal.
+- [ ] Verificar los interruptores, el remitente y la entrega a un destinatario autorizado antes de habilitar envíos.
 
 El lanzador de pruebas sirve la aplicación en el puerto 3100 y conecta solamente con `gestion-locales-staging`. El entorno quedó disponible para revisión local.

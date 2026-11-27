@@ -4,7 +4,8 @@
  *
  * Query params:
  *   type    "daily" | "weekly" | "monthly"
- *   secret  CRON_SECRET (requerido para autorización)
+ *   secret  CRON_SECRET (compatibilidad con disparadores anteriores)
+ * Cabecera preferida: x-cron-secret.
  *
  * Env vars requeridas:
  *   CRON_SECRET            Token secreto para autorizar la llamada
@@ -55,12 +56,6 @@ interface AiAnalysisResponse {
   ok: boolean;
   error?: string;
   analysis?: Record<string, unknown>;
-}
-
-interface SendEmailResponse {
-  ok: boolean;
-  error?: string;
-  messageId?: string;
 }
 
 // ── Hora real de Chile, para el doble disparo de netlify.toml ───────────────
@@ -166,7 +161,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const type   = (searchParams.get('type') ?? 'daily') as CronType;
-    const secret = searchParams.get('secret') ?? '';
+    const secret = req.headers.get('x-cron-secret') ?? searchParams.get('secret') ?? '';
     if (isolated) return await previewCron(req, type);
 
     // 1. Validar token secreto
@@ -196,7 +191,10 @@ export async function GET(req: NextRequest) {
     // 2.5. Respetar el interruptor real de encendido/apagado (solo aplica a
     // semanal/mensual — diario no tiene cron programado, per netlify.toml).
     if (type === 'weekly' || type === 'monthly') {
-      const settings = await getReportSettings();
+      const settings = await getReportSettings({ requireStore: true }).catch(() => null);
+      if (!settings) {
+        return NextResponse.json({ ok: false, error: 'No se pudo consultar la configuración de informes' }, { status: 503 });
+      }
       const enabled = type === 'weekly' ? settings.weeklyEnabled : settings.monthlyEnabled;
       if (!enabled) {
         console.log(`[cron] Informe ${type} desactivado desde la configuración — no se envía`);
@@ -246,6 +244,7 @@ export async function GET(req: NextRequest) {
     // Luego quitamos gastoFijoData antes de enviar a destinatarios no-admin.
     const generateRes = await fetch(generateUrl.toString(), {
       headers: { 'x-cron-secret': cronSecret, 'x-cron-role': 'admin' },
+      redirect: 'error',
     });
     if (!generateRes.ok) {
       const errText = await generateRes.text();
@@ -257,7 +256,7 @@ export async function GET(req: NextRequest) {
     }
 
     const reportData = (await generateRes.json()) as GenerateResponse;
-    if (!reportData.ok) {
+    if (!reportData.ok || reportData.vistaPrevia === true) {
       return NextResponse.json(
         { ok: false, error: reportData.error ?? 'Error desconocido en generate' },
         { status: 502 },
@@ -269,6 +268,7 @@ export async function GET(req: NextRequest) {
     try {
       const aiRes = await fetch(`${baseUrl}/api/informes/ai-analysis`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
         body: JSON.stringify({
           filters:      reportData.filters,
@@ -307,37 +307,34 @@ export async function GET(req: NextRequest) {
     const subject = `Nuevo informe ${typeLabels[type].toLowerCase()} de La Oca — ${dateLabel}`;
 
     const fullReport   = { ...reportData, aiAnalysis };
-    // Para no-admin: quitamos gastoFijoData
-    const { gastoFijoData: _gf, ...reportSinGastoFijo } = fullReport as typeof fullReport & { gastoFijoData?: unknown };
+    const { gastoFijoData: _gf, gastoIndirectoData: _gi, ...reportUsuario } =
+      fullReport as typeof fullReport & { gastoFijoData?: unknown; gastoIndirectoData?: unknown };
     void _gf;
+    void _gi;
 
-    const sendEmail = async (recipients: string[], data: unknown) => {
-      const res = await fetch(`${baseUrl}/api/informes/send-email`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-        body: JSON.stringify({ recipients, subject, reportData: data }),
-      });
-      return res.json() as Promise<SendEmailResponse>;
+    const sendEmail = async (group: 'admin' | 'usuario', recipients: string[], data: unknown) => {
+      if (recipients.length === 0) return 0;
+      try {
+        const res = await fetch(`${baseUrl}/api/informes/send-email`, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
+          body: JSON.stringify({ recipients, subject, reportData: data }),
+        });
+        if (res.ok && (await res.json())?.ok === true) {
+          console.log(`[cron] Informe (${group}) enviado a ${recipients.length} destinatario(s)`);
+          return recipients.length;
+        }
+      } catch {
+        // El fallo de un grupo permite intentar la entrega al otro.
+      }
+      console.error(`[cron] No se pudo confirmar la entrega al grupo ${group}`);
+      return 0;
     };
 
-    const results: SendEmailResponse[] = [];
-
-    if (recipientsAdmin.length > 0) {
-      const r = await sendEmail(recipientsAdmin, fullReport);
-      if (!r.ok) console.error('[cron] Error enviando a admins:', r.error);
-      else console.log(`[cron] Informe (admin) enviado a ${recipientsAdmin.length} destinatario(s)`);
-      results.push(r);
-    }
-
-    if (recipientsUsuario.length > 0) {
-      const r = await sendEmail(recipientsUsuario, reportSinGastoFijo);
-      if (!r.ok) console.error('[cron] Error enviando a usuarios:', r.error);
-      else console.log(`[cron] Informe (usuario) enviado a ${recipientsUsuario.length} destinatario(s)`);
-      results.push(r);
-    }
-
-    const anyFailed = results.some(r => !r.ok);
-    if (anyFailed && results.every(r => !r.ok)) {
+    const sentAdmin = await sendEmail('admin', recipientsAdmin, fullReport);
+    const sentUsuario = await sendEmail('usuario', recipientsUsuario, reportUsuario);
+    if (sentAdmin + sentUsuario === 0) {
       return NextResponse.json(
         { ok: false, error: 'Todos los envíos fallaron' },
         { status: 502 },
@@ -349,8 +346,9 @@ export async function GET(req: NextRequest) {
       type,
       fechaDesde: dateRange.fechaDesde,
       fechaHasta: dateRange.fechaHasta,
-      sentAdmin:   recipientsAdmin.length,
-      sentUsuario: recipientsUsuario.length,
+      sentAdmin,
+      sentUsuario,
+      ...(sentAdmin < recipientsAdmin.length || sentUsuario < recipientsUsuario.length ? { partial: true } : {}),
       hasAiAnalysis: !!aiAnalysis,
       executedAt: new Date().toISOString(),
     });

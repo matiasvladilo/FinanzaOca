@@ -8,8 +8,8 @@
  * en .env.local para producción).
  *
  * En local (`next dev`) normalmente no hay contexto de Netlify disponible,
- * así que las lecturas/escrituras van a fallar — se cae a "todo activado"
- * (el comportamiento de siempre) en vez de romper el cron o el build.
+ * así que las lecturas de la interfaz conservan los valores iniciales.
+ * El cron exige una lectura exitosa antes de programar un envío.
  */
 
 import { getStore } from '@netlify/blobs';
@@ -28,7 +28,7 @@ function store() {
   return getStore(STORE_NAME);
 }
 
-export async function getReportSettings(): Promise<ReportSettings> {
+export async function getReportSettings({ requireStore = false } = {}): Promise<ReportSettings> {
   try {
     const raw = await store().get(KEY, { type: 'json' });
     if (!raw || typeof raw !== 'object') return { ...DEFAULTS };
@@ -38,8 +38,7 @@ export async function getReportSettings(): Promise<ReportSettings> {
       monthlyEnabled: typeof s.monthlyEnabled === 'boolean' ? s.monthlyEnabled : DEFAULTS.monthlyEnabled,
     };
   } catch (err) {
-    // Sin contexto de Netlify Blobs (típico en local) — no bloquear nada,
-    // asumir todo activado como siempre se comportó antes de este toggle.
+    if (requireStore) throw err;
     console.warn('[report-settings] No se pudo leer el store (¿corriendo fuera de Netlify?), uso defaults:', err);
     return { ...DEFAULTS };
   }
