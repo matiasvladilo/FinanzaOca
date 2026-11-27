@@ -54,11 +54,13 @@ test.each([['weekly', weekly], ['monthly', monthly]] as const)(
   },
 );
 
-test('cron acepta la cabecera, conserva el disparador anterior y descarta la hora incorrecta', async () => {
+test('cron exige la cabecera, rechaza el secreto por query string y descarta la hora incorrecta', async () => {
   vi.setSystemTime(new Date('2026-07-07T12:00:00Z'));
   expect((await GET(request('weekly', { header: 'incorrecto', query: secret }))).status).toBe(401);
   expect(await (await GET(request('weekly', { header: secret }))).json()).toMatchObject({ ok: true, skipped: true, type: 'weekly' });
-  expect(await (await GET(request('weekly', { query: secret }))).json()).toMatchObject({ ok: true, skipped: true, type: 'weekly' });
+  // El secreto en la URL termina en logs de acceso, CDN y cabeceras Referer:
+  // el disparador anterior ya no se acepta, aunque el valor sea correcto.
+  expect((await GET(request('weekly', { query: secret }))).status).toBe(401);
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

@@ -37,6 +37,14 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - En la primera prueba con Webpack, la resolución de Google Fonts falló y Next usó una fuente de respaldo. El sandbox mantuvo bloqueado el tráfico saliente del servidor durante ambas pruebas.
 - La comprobación cubrió la pantalla de login. La sesión iniciada y los permisos por rol corresponden a las pruebas del primer incremento funcional.
 
+## Revisión de código del 27 de noviembre de 2026
+
+Se revisaron los veinte commits de la rama. Las políticas RLS, la derivación del alcance por rol y sucursal, la emisión de tokens y el manejo de credenciales fuera del repositorio se verificaron correctos. No hay secretos versionados. Se corrigieron tres puntos:
+
+- El disparador del cron ya no acepta el secreto por query string. Solo se admite la cabecera `x-cron-secret`, porque los parámetros de URL quedan en logs de acceso, CDN y cabeceras `Referer`.
+- La comparación del secreto del cron pasó a tiempo constante sobre digests SHA-256.
+- `isIsolatedWorkspace()` exige además `NODE_ENV=development`. Si el marcador se filtrara al entorno de un despliegue, la vista de pruebas quedaría activa en producción y los informes programados dejarían de entregarse en silencio. El lanzador aislado ya fuerza ese valor, así que el flujo local no cambia.
+
 ## Qué sigue
 
 - [x] Construir la selección de áreas y el selector permanente con la autenticación existente.
@@ -57,6 +65,8 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - [x] Probar los flujos en localhost con las cuentas existentes y verificar permisos y cálculos en Supabase staging.
 - [x] Resolver la validación global de tipos y verificar `npm run build` en una copia aislada. También pasó la compilación con Webpack.
 - [x] Verificar el destino aislado y las diez migraciones, identificar las fuentes por configuración y probar los disparadores de informes con servicios simulados. [Validación antes de habilitar datos reales](gestion-locales.md#17-validación-antes-de-habilitar-datos-reales)
+- [x] Endurecer el disparador del cron y el marcador de aislamiento tras la revisión de código.
+- [ ] **Bloqueo antes de habilitar envíos:** rotar `CRON_SECRET` en Netlify. Las funciones programadas anteriores a `4ea9bd3` construían la URL con `?secret=` y la registraban completa con `console.log`, por lo que el valor vigente quedó en los logs de funciones de cualquier despliegue que haya corrido esa versión. La rotación es independiente del arreglo de código.
 - [ ] Confirmar la rama de destino, las conexiones de Producción y las fechas de corte reales por sucursal.
 - [ ] Verificar los interruptores, el remitente y la entrega a un destinatario autorizado antes de habilitar envíos.
 

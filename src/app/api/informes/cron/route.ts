@@ -4,8 +4,9 @@
  *
  * Query params:
  *   type    "daily" | "weekly" | "monthly"
- *   secret  CRON_SECRET (compatibilidad con disparadores anteriores)
- * Cabecera preferida: x-cron-secret.
+ * El secreto viaja solo en la cabecera x-cron-secret. No se acepta por query
+ * string: los parámetros de URL quedan registrados en logs de acceso, CDN y
+ * cabeceras Referer.
  *
  * Env vars requeridas:
  *   CRON_SECRET            Token secreto para autorizar la llamada
@@ -15,6 +16,7 @@
  *   NEXT_PUBLIC_BASE_URL   Base URL de la app (default: http://localhost:3000)
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { toLocalISODate } from '@/lib/date-utils';
 import { getReportSettings } from '@/lib/report-settings';
@@ -133,6 +135,18 @@ function buildCronDateRange(type: CronType): DateRange {
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 
+/**
+ * Compara el secreto en tiempo constante. Se contrastan digests SHA-256 para
+ * que la verificación tampoco dependa del largo de la cabecera recibida.
+ */
+function matchesCronSecret(received: string, expected: string) {
+  if (!received || !expected) return false;
+  return timingSafeEqual(
+    createHash('sha256').update(received).digest(),
+    createHash('sha256').update(expected).digest(),
+  );
+}
+
 async function previewCron(req: NextRequest, type: CronType) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
@@ -161,7 +175,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const type   = (searchParams.get('type') ?? 'daily') as CronType;
-    const secret = req.headers.get('x-cron-secret') ?? searchParams.get('secret') ?? '';
+    const secret = req.headers.get('x-cron-secret') ?? '';
     if (isolated) return await previewCron(req, type);
 
     // 1. Validar token secreto
@@ -173,7 +187,7 @@ export async function GET(req: NextRequest) {
         { status: 500 },
       );
     }
-    if (secret !== cronSecret) {
+    if (!matchesCronSecret(secret, cronSecret)) {
       return NextResponse.json(
         { ok: false, error: 'No autorizado' },
         { status: 401 },

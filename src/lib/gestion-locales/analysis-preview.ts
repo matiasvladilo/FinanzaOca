@@ -1,12 +1,19 @@
 import { parseExpenseCutovers } from './analysis-merge';
 
+/**
+ * El marcador de aislamiento solo vale en desarrollo. Si `GESTION_LOCALES_ENV`
+ * se filtrara al entorno de un despliegue, la vista de pruebas quedaría activa
+ * en producción y los informes programados dejarían de entregarse en silencio.
+ * El lanzador aislado fuerza `NODE_ENV=development`, así que la comprobación no
+ * cambia el flujo local.
+ */
 export function isIsolatedWorkspace() {
-  return process.env.GESTION_LOCALES_ENV === 'local-isolated';
+  return process.env.NODE_ENV === 'development'
+    && process.env.GESTION_LOCALES_ENV === 'local-isolated';
 }
 
 export function isIsolatedAnalysisPreview() {
-  return process.env.NODE_ENV === 'development'
-    && isIsolatedWorkspace()
+  return isIsolatedWorkspace()
     && process.env.GESTION_LOCALES_STAGING_RELAY === '1';
 }
 

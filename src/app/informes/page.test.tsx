@@ -39,6 +39,7 @@ test('la vista previa se identifica en el informe y oculta el envío y la config
 });
 
 test('el entorno aislado no solicita la configuración de correo al abrir Informes', () => {
+  vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('GESTION_LOCALES_ENV', 'local-isolated');
   const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
@@ -53,6 +54,7 @@ test('el entorno aislado no solicita la configuración de correo al abrir Inform
 
 test('el informe exportable conserva como texto las etiquetas dinámicas', async () => {
   const nombre = '<b>Pan & Café</b>';
+  vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('GESTION_LOCALES_ENV', 'local-isolated');
   const fetcher = vi.fn(async () => ({
     ok: true,
