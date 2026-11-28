@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import React, { useId } from 'react';
 import { INVOICE_PAYMENT_METHODS, type InvoiceRecord } from '@/lib/gestion-locales/invoice-contract';
 import { INVOICE_TEXT_LIMITS } from '@/lib/gestion-locales/invoice-input';
+import CatalogoSelect from '../CatalogoSelect';
 import { controlClass, focusClass } from './invoice-ui';
 
 export type FieldErrors = Partial<Record<string, string>>;
@@ -93,7 +94,10 @@ export function InvoiceFields({
           hint="Cuando llega el producto." />
         <Field name="fechaEmision" label="Fecha de vencimiento" type="date" errors={errors} initialValue={invoice?.fechaEmision} required
           hint="Define el mes financiero." />
-        <Field name="proveedor" label="Proveedor o emisor" errors={errors} maxLength={INVOICE_TEXT_LIMITS.proveedor} initialValue={invoice?.proveedor} required className={branchField ? 'xl:col-span-2' : ''} />
+        <div className={branchField ? 'xl:col-span-2' : ''}>
+          <CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor"
+            initialValue={invoice?.proveedor} required errors={errors} />
+        </div>
         <Field name="totalFactura" label="Total factura (CLP)" digits errors={errors} initialValue={invoice?.totalFactura} required />
         <Field name="numeroFactura" label="Número de factura" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroFactura} initialValue={invoice?.numeroFactura} />
         <Field name="medioPago" label="Medio de pago" errors={errors} selection={{ value: paymentMethod, onChange: (event) => setPaymentMethod(event.target.value) }}>

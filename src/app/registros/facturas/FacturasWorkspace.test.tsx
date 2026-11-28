@@ -39,6 +39,9 @@ function mockedApi(
       return onPost?.(options) ?? Promise.resolve(Response.json({ factura: invoice }, { status: 201 }));
     }
     if (options?.method === 'PATCH') return onPatch?.(options) ?? Promise.resolve(Response.json({ ok: true }));
+    // El catálogo lo consulta cada CatalogoSelect al montarse: se responde acá
+    // para que no entre en los conteos ni en los dobles de cada prueba.
+    if (String(url).includes('/catalogos')) return Promise.resolve(Response.json({ entradas: [] }));
     return onGet?.(url) ?? Promise.resolve(Response.json({ facturas: [] }));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -84,7 +87,9 @@ test('registra y actualiza el historial para la sucursal asignada', async () => 
   expect(body).toMatchObject({ totalFactura: 15000, numeroFactura: '0008', requestId: expect.any(String) });
   expect(body).not.toHaveProperty('sucursal');
   expect(body).not.toHaveProperty('creadoPor');
-  expect(fetchMock.mock.calls.filter(([, options]) => options?.method !== 'POST').map(([url]) => url)).toEqual([endpoint, endpoint]);
+  expect(fetchMock.mock.calls
+    .filter(([url, options]) => options?.method !== 'POST' && !String(url).includes('/catalogos'))
+    .map(([url]) => url)).toEqual([endpoint, endpoint]);
 });
 
 function lifecycleApi(onPatch?: (options: RequestInit) => Promise<Response>) {
@@ -259,7 +264,8 @@ test('informa el duplicado y reutiliza el identificador hasta que se modifica el
   expect(await screen.findByRole('alert')).toHaveTextContent('El servicio no está disponible.');
   await user.click(screen.getByRole('button', { name: 'Guardar factura' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe una factura con este folio.');
-  expect(fetchMock.mock.calls.filter(([, options]) => options?.method !== 'POST')).toHaveLength(2);
+  expect(fetchMock.mock.calls
+    .filter(([url, options]) => options?.method !== 'POST' && !String(url).includes('/catalogos'))).toHaveLength(2);
   expect(screen.getByLabelText('Número de factura')).toHaveValue('0007');
   await user.clear(screen.getByLabelText('Número de factura'));
   await user.type(screen.getByLabelText('Número de factura'), '0008');
@@ -303,7 +309,8 @@ test('ofrece reintentar la carga del historial si falla la consulta', async () =
   expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las facturas.');
   await user.click(screen.getByRole('button', { name: 'Reintentar carga' }));
 
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fetchMock.mock.calls
+    .filter(([url]) => !String(url).includes('/catalogos'))).toHaveLength(2));
   expect(await screen.findAllByText('Proveedor ficticio')).not.toHaveLength(0);
 });
 

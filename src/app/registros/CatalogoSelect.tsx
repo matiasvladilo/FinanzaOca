@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   CATALOGO_API_PATH, catalogoLimite, type CatalogoEntrada, type CatalogoNombre,
 } from '@/lib/gestion-locales/catalogo-contract';
@@ -13,16 +13,22 @@ function clave(valor: string) {
   return valor.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
-export default function CatalogoSelect({ catalogo, name, label, initialValue, required, errors }: {
+export default function CatalogoSelect({ catalogo, name, label, initialValue, required, errors, onValueChange }: {
   catalogo: CatalogoNombre;
   name: string;
   label: string;
   initialValue?: string | null;
   required?: boolean;
   errors?: Partial<Record<string, string>>;
+  /** Para los formularios que cambian otro campo según lo elegido acá. */
+  onValueChange?: (valor: string) => void;
 }) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [entradas, setEntradas] = useState<CatalogoEntrada[]>([]);
+  // El input va sin controlar para que form.reset() lo limpie como a los demás
+  // campos; el estado solo sigue el texto escrito, para decidir si ofrecer el
+  // alta. Por eso hay que escuchar el reset del formulario y seguirlo.
   const [valor, setValor] = useState(initialValue ?? '');
   const [aviso, setAviso] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -39,6 +45,14 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   }, [catalogo]);
 
   useEffect(() => { void cargar(); }, [cargar]);
+
+  useEffect(() => {
+    const formulario = input.current?.form;
+    if (!formulario) return;
+    const alResetear = () => { setValor(initialValue ?? ''); setAviso(null); onValueChange?.(initialValue ?? ''); };
+    formulario.addEventListener('reset', alResetear);
+    return () => formulario.removeEventListener('reset', alResetear);
+  }, [initialValue, onValueChange]);
 
   const disponibles = entradas.filter((entrada) => entrada.estado !== 'descartado');
   const escrito = clave(valor);
@@ -78,9 +92,10 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
         className={controlClass}
         required={required}
         maxLength={catalogoLimite(catalogo)}
-        value={valor}
+        ref={input}
+        defaultValue={initialValue ?? ''}
         aria-invalid={error ? true : undefined}
-        onChange={(event) => { setValor(event.target.value); setAviso(null); }}
+        onChange={(event) => { setValor(event.target.value); setAviso(null); onValueChange?.(event.target.value); }}
       />
       <datalist id={`${id}-opciones`}>
         {disponibles.map((entrada) => <option key={entrada.id} value={entrada.valor} />)}

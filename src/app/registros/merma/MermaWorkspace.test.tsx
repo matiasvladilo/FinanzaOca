@@ -23,7 +23,9 @@ const record: MermaRecord = {
   actualizadoEn: '2026-11-27T21:00:00Z',
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); catalogo = []; });
+
+let catalogo: { id: string; valor: string; estado: string }[] = [];
 
 function mockApi(
   get: (url: string) => Promise<Response> = async () => Response.json({ mermas: [record] }),
@@ -33,6 +35,10 @@ function mockApi(
   const request = vi.fn((url: string, options?: RequestInit) => {
     if (options?.method === 'POST') return post(options);
     if (options?.method === 'PATCH') return patch(options);
+    // El catálogo lo consulta cada CatalogoSelect al montarse.
+    if (String(url).includes('/catalogos')) {
+      return Promise.resolve(Response.json({ entradas: catalogo }));
+    }
     return get(url);
   });
   vi.stubGlobal('fetch', request);
@@ -229,4 +235,37 @@ test('informa el período cerrado y conserva los campos del alta', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('El período está cerrado.');
   expect(screen.getByLabelText('Producto o descripción')).toHaveValue(record.producto);
   expect(screen.getByLabelText('Monto (CLP)')).toHaveValue(record.monto);
+});
+
+/** Las opciones viven en un <datalist>, que no se renderiza. */
+function opciones() {
+  return [...document.querySelectorAll('datalist option')].map((o) => o.getAttribute('value'));
+}
+
+test('el tipo de merma se elige del catálogo', async () => {
+  catalogo = [
+    { id: 't1', valor: 'Corporativo', estado: 'aprobado' },
+    { id: 't2', valor: 'Vencido', estado: 'pendiente' },
+    { id: 't3', valor: 'corporativos', estado: 'descartado' },
+  ];
+  mockApi();
+  render(<MermaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
+
+  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+  expect(opciones()).toEqual(expect.arrayContaining(['Corporativo', 'Vencido']));
+  expect(opciones()).not.toContain('corporativos');
+});
+
+test('con tipo Corporativo el segundo campo pide la persona que retiró', async () => {
+  catalogo = [{ id: 't1', valor: 'Corporativo', estado: 'aprobado' }];
+  mockApi();
+  const user = userEvent.setup();
+  render(<MermaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
+
+  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+  expect(screen.getByLabelText('Producto o descripción')).toBeInTheDocument();
+
+  await user.type(screen.getByLabelText('Tipo de merma'), 'Corporativo');
+  expect(await screen.findByLabelText('Persona que retiró')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Producto o descripción')).not.toBeInTheDocument();
 });
