@@ -41,6 +41,15 @@ Abre `http://127.0.0.1:3100/registros` e inicia sesión con los perfiles autoriz
 
 La última validación funcional dio 285 pruebas Vitest locales, 47 pruebas de scripts y cero errores de TypeScript. Cinco pruebas remotas opcionales quedaron fuera de la ejecución local. Se verificó aparte la rama Supabase y los flujos desde localhost. `npm run build` pasó en una copia temporal, con Inter disponible localmente y sin credenciales operativas.
 
+## Entrega del 28 de noviembre
+
+Hay una sesión posterior a este documento. Lee primero su
+[entrega](docs/gestion-locales-handoff-28-noviembre.md): revisó el módulo,
+corrigió tres puntos de seguridad del cron, cambió el formulario de Facturas,
+agregó filtros al listado y sumó catálogos compartidos para proveedores, tipos
+de merma, productos y personas de retiro. También deja escritas las trampas del
+entorno que costaron tiempo, para no repetirlas.
+
 ## Qué sigue
 
 - [ ] Confirmar con el responsable el destino definitivo de los registros y la fecha real de corte de cada sucursal. El transporte de escritura entregado está limitado al staging local. Preparar la conexión al destino autorizado y verificar la sesión firmada y las políticas RLS antes de habilitarla.
