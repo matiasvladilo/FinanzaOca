@@ -46,6 +46,9 @@ function mockedApi(
 }
 
 async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) {
+  // La fecha de ingreso llega precargada con hoy: hay que vaciarla antes de
+  // escribir una distinta, o el valor queda inválido.
+  await user.clear(screen.getByLabelText('Fecha de ingreso'));
   await user.type(screen.getByLabelText('Fecha de ingreso'), '2026-11-26');
   await user.type(screen.getByLabelText('Fecha de vencimiento'), '2026-11-24');
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Proveedor ficticio');
@@ -301,4 +304,30 @@ test('ofrece reintentar la carga del historial si falla la consulta', async () =
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect(await screen.findAllByText('Proveedor ficticio')).not.toHaveLength(0);
+});
+
+test('la fecha de ingreso viene precargada con hoy', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 10, 28, 15, 0, 0));
+  try {
+    mockedApi(async () => Response.json({ facturas: [] }));
+    render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+    expect(screen.getByLabelText('Fecha de ingreso')).toHaveValue('2026-11-28');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('de noche la fecha precargada no se adelanta al día siguiente', () => {
+  // A las 22:00 en Chile ya es el día siguiente en UTC: usar toISOString()
+  // para armar el valor adelantaría la fecha un día.
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 10, 28, 22, 30, 0));
+  try {
+    mockedApi(async () => Response.json({ facturas: [] }));
+    render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+    expect(screen.getByLabelText('Fecha de ingreso')).toHaveValue('2026-11-28');
+  } finally {
+    vi.useRealTimers();
+  }
 });

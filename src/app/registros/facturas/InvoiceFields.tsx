@@ -48,6 +48,15 @@ export function Field({ name, label, errors, className = '', required, maxLength
   );
 }
 
+/** Fecha local en YYYY-MM-DD. No se usa toISOString(): devuelve UTC y en Chile
+ *  adelanta un día desde las 21:00. */
+function hoyLocal() {
+  const now = new Date();
+  const mes = String(now.getMonth() + 1).padStart(2, '0');
+  const dia = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${mes}-${dia}`;
+}
+
 export function InvoiceFields({
   invoice, errors, paymentMethod, setPaymentMethod, branchField,
 }: {
@@ -61,7 +70,7 @@ export function InvoiceFields({
     <>
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
         {branchField}
-        <Field name="fecha" label="Fecha de ingreso" type="date" errors={errors} initialValue={invoice?.fecha} required
+        <Field name="fecha" label="Fecha de ingreso" type="date" errors={errors} initialValue={invoice?.fecha ?? hoyLocal()} required
           hint="Cuando llega el producto." />
         <Field name="fechaEmision" label="Fecha de vencimiento" type="date" errors={errors} initialValue={invoice?.fechaEmision} required
           hint="Define el mes financiero." />
