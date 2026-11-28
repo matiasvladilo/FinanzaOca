@@ -234,7 +234,8 @@ test('informa el período cerrado y conserva los campos del alta', async () => {
   await user.click(screen.getByRole('button', { name: 'Guardar merma' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('El período está cerrado.');
   expect(screen.getByLabelText('Producto o descripción')).toHaveValue(record.producto);
-  expect(screen.getByLabelText('Monto (CLP)')).toHaveValue(record.monto);
+  // El campo es de texto con filtro de dígitos, no type="number".
+  expect(screen.getByLabelText('Monto (CLP)')).toHaveValue(String(record.monto));
 });
 
 /** Las opciones viven en un <datalist>, que no se renderiza. */
@@ -268,4 +269,15 @@ test('con tipo Corporativo el segundo campo pide la persona que retiró', async 
   await user.type(screen.getByLabelText('Tipo de merma'), 'Corporativo');
   expect(await screen.findByLabelText('Persona que retiró')).toBeInTheDocument();
   expect(screen.queryByLabelText('Producto o descripción')).not.toBeInTheDocument();
+});
+
+test('el monto de merma descarta todo lo que no sea un dígito', async () => {
+  mockApi();
+  const user = userEvent.setup();
+  render(<MermaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
+
+  // 1e5 es notación científica válida para un input numérico: Number('1e5')
+  // da 100000, así que se guardaría un monto que nadie escribió.
+  await user.type(screen.getByLabelText('Monto (CLP)'), '1e5x-2.3');
+  expect(screen.getByLabelText('Monto (CLP)')).toHaveValue('1523');
 });

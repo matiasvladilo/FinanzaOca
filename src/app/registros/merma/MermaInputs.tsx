@@ -24,7 +24,7 @@ export default function MermaInputs({ errors, today, initial, branchField }: {
     <div className={`grid gap-3 sm:grid-cols-2 ${branchField ? 'xl:grid-cols-3' : ''}`}>
       {branchField}
       <Field name="fecha" label="Fecha de merma" type="date" initialValue={initial?.fecha ?? today} errors={errors} required />
-      <Field name="monto" label="Monto (CLP)" type="number" initialValue={initial?.monto} errors={errors} required />
+      <Field name="monto" label="Monto (CLP)" digits initialValue={initial?.monto} errors={errors} required />
       <div className={branchField ? 'xl:col-span-2' : undefined}>
         {corporativo ? (
           <CatalogoSelect
