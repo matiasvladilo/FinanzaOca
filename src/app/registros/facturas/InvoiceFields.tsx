@@ -65,11 +65,6 @@ export function InvoiceFields({
           hint="Cuando llega el producto." />
         <Field name="fechaEmision" label="Fecha de vencimiento" type="date" errors={errors} initialValue={invoice?.fechaEmision} required
           hint="Define el mes financiero." />
-        <Field name="tipo" label="Tipo" errors={errors} initialValue={invoice?.tipo} required>
-          <option value="" disabled>Elige un tipo</option>
-          <option value="GASTO">Gasto</option>
-          <option value="INGRESO">Ingreso</option>
-        </Field>
         <Field name="proveedor" label="Proveedor o emisor" errors={errors} maxLength={INVOICE_TEXT_LIMITS.proveedor} initialValue={invoice?.proveedor} required className={branchField ? 'xl:col-span-2' : ''} />
         <Field name="totalFactura" label="Total factura (CLP)" type="number" errors={errors} initialValue={invoice?.totalFactura} required />
         <Field name="numeroFactura" label="Número de factura" errors={errors} maxLength={INVOICE_TEXT_LIMITS.numeroFactura} initialValue={invoice?.numeroFactura} />

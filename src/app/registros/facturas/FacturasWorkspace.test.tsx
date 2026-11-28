@@ -48,7 +48,6 @@ function mockedApi(
 async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Fecha de ingreso'), '2026-11-26');
   await user.type(screen.getByLabelText('Fecha de vencimiento'), '2026-11-24');
-  await user.selectOptions(screen.getByLabelText('Tipo'), 'GASTO');
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Proveedor ficticio');
   await user.type(screen.getByLabelText('Total factura (CLP)'), '15000');
 }

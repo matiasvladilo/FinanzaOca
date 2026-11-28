@@ -94,3 +94,20 @@ test('rechaza folios numéricos en vez de convertirlos y perder ceros iniciales'
     errors: { numeroFactura: expect.any(String) },
   });
 });
+
+test('sin tipo, la factura se registra como gasto', () => {
+  const { tipo: _omitido, ...sinTipo } = invoice;
+  expect(validateInvoiceInput(sinTipo)).toMatchObject({ ok: true, invoice: { tipo: 'GASTO' } });
+});
+
+test('un tipo explícito se respeta, para no reescribir correcciones', () => {
+  expect(validateInvoiceInput({ ...invoice, tipo: 'INGRESO' })).toMatchObject({
+    ok: true, invoice: { tipo: 'INGRESO' },
+  });
+});
+
+test('un tipo presente pero inválido sigue siendo un error', () => {
+  expect(validateInvoiceInput({ ...invoice, tipo: 'OTRO' })).toMatchObject({
+    ok: false, errors: { tipo: expect.any(String) },
+  });
+});

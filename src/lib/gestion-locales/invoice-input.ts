@@ -38,7 +38,13 @@ export function validateInvoiceInput(input: unknown): InvoiceResult {
   const fecha = isCalendarDate(fields.fecha) ? fields.fecha : null;
   const fechaEmision = isCalendarDate(fields.fechaEmision) ? fields.fechaEmision : null;
   const proveedor = typeof fields.proveedor === 'string' ? fields.proveedor.trim() : '';
-  const tipo = typeof fields.tipo === 'string' ? fields.tipo.trim().toUpperCase() : null;
+  const rawTipo = fields.tipo;
+  // Toda factura es un gasto: el lado inverso se representa con un traspaso
+  // financiero. Se acepta un tipo explícito para no reescribir las facturas
+  // INGRESO históricas cuando se las corrige.
+  const tipo = rawTipo === undefined || rawTipo === null || rawTipo === ''
+    ? 'GASTO'
+    : (typeof rawTipo === 'string' ? rawTipo.trim().toUpperCase() : null);
   const totalFactura = fields.totalFactura;
   const hasValidAmount = typeof totalFactura === 'number' && Number.isSafeInteger(totalFactura) && totalFactura > 0;
 
