@@ -331,3 +331,47 @@ test('de noche la fecha precargada no se adelanta al día siguiente', () => {
     vi.useRealTimers();
   }
 });
+
+/** Día 15 del mes indicado respecto de hoy. Se calcula sobre la fecha real en
+ *  vez de usar temporizadores falsos: userEvent se cuelga con ellos. */
+function diaQuinceDesplazado(meses: number) {
+  const now = new Date();
+  const fecha = new Date(now.getFullYear(), now.getMonth() + meses, 15);
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-15`;
+}
+
+async function completarConVencimiento(user: ReturnType<typeof userEvent.setup>, vencimiento: string) {
+  await completeRequiredFields(user);
+  await user.clear(screen.getByLabelText('Fecha de vencimiento'));
+  await user.type(screen.getByLabelText('Fecha de vencimiento'), vencimiento);
+}
+
+function posts(fetchMock: ReturnType<typeof mockedApi>) {
+  return fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
+}
+
+test('un vencimiento de otro mes pide confirmación antes de guardar', async () => {
+  const fetchMock = mockedApi(async () => Response.json({ facturas: [] }));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+
+  await completarConVencimiento(user, diaQuinceDesplazado(-2));
+  await user.click(screen.getByRole('button', { name: 'Guardar factura' }));
+
+  expect(await screen.findByRole('button', { name: 'Confirmar y guardar' })).toBeInTheDocument();
+  expect(posts(fetchMock)).toHaveLength(0);
+
+  await user.click(screen.getByRole('button', { name: 'Confirmar y guardar' }));
+  expect(posts(fetchMock)).toHaveLength(1);
+});
+
+test('un vencimiento del mes en curso guarda al primer intento', async () => {
+  const fetchMock = mockedApi(async () => Response.json({ facturas: [] }));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+
+  await completarConVencimiento(user, diaQuinceDesplazado(0));
+  await user.click(screen.getByRole('button', { name: 'Guardar factura' }));
+
+  expect(posts(fetchMock)).toHaveLength(1);
+});

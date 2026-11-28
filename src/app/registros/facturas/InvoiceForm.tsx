@@ -5,6 +5,19 @@ import { validateInvoiceInput } from '@/lib/gestion-locales/invoice-input';
 import { Field, InvoiceFields, type FieldErrors } from './InvoiceFields';
 import { branchLabel, errorClass, focusClass, panelClass, type InvoiceScope } from './invoice-ui';
 
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Devuelve el aviso si el vencimiento no cae en el mes calendario actual.
+ *  Se mira el vencimiento y no la fecha de ingreso porque es el que define el
+ *  mes financiero: equivocarse ahí manda el gasto a otro mes. */
+function avisoFueraDeMes(fechaEmision: string) {
+  const now = new Date();
+  const [anio, mes] = fechaEmision.split('-').map(Number);
+  if (!anio || !mes || (anio === now.getFullYear() && mes === now.getMonth() + 1)) return null;
+  return `Esta factura vence en ${MESES[mes - 1]} de ${anio} y estamos en ${MESES[now.getMonth()]} de ${now.getFullYear()}.`;
+}
+
 type Feedback = { kind: 'error'; message: string; errors?: FieldErrors } | { kind: 'success'; message: string };
 type InvoiceResponse = { factura?: InvoiceRecord; message?: string; errors?: FieldErrors; code?: string };
 
@@ -15,6 +28,7 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
   const [saving, setSaving] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [outOfMonth, setOutOfMonth] = useState<string | null>(null);
   const errors = feedback?.kind === 'error' ? feedback.errors : undefined;
 
   useEffect(() => {
@@ -28,6 +42,8 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
   function handleChange() {
     requestId.current = null;
     setFeedback(null);
+    // Una confirmación no debe quedar pegada de un intento anterior.
+    setOutOfMonth(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -44,6 +60,12 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
     }
     if (Object.keys(fieldErrors).length) {
       setFeedback({ kind: 'error', message: 'Revisa los campos indicados.', errors: fieldErrors });
+      return;
+    }
+
+    const aviso = typeof values.fechaEmision === 'string' ? avisoFueraDeMes(values.fechaEmision) : null;
+    if (aviso && outOfMonth !== aviso) {
+      setOutOfMonth(aviso);
       return;
     }
 
@@ -74,6 +96,7 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
       requestId.current = null;
       form.reset();
       setPaymentMethod('');
+      setOutOfMonth(null);
       setFeedback({ kind: 'success', message: `Factura guardada en ${branchLabel(body.factura.sucursal)}.` });
       refreshHistory();
     } catch {
@@ -114,6 +137,12 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
         </fieldset>
         <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
+            {outOfMonth && (
+              <p role="alert" className={errorClass}>
+                <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {outOfMonth} Revisá la fecha o confirmá para guardarla igual.
+              </p>
+            )}
             {feedback?.kind === 'error' && (
               <p role="alert" className={errorClass}>
                 <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -135,7 +164,7 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
             className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--brand-navy)] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--brand-navy-dark)] disabled:cursor-not-allowed disabled:opacity-70 ${focusClass}`}
           >
             {saving ? <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
-            {saving ? 'Guardando…' : 'Guardar factura'}
+            {saving ? 'Guardando…' : outOfMonth ? 'Confirmar y guardar' : 'Guardar factura'}
           </button>
         </div>
       </form>
