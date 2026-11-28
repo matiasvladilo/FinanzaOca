@@ -26,7 +26,7 @@ export const ASISTENTE_TOOLS: Tool[] = [
   },
   {
     name: 'buscar_merma',
-    description: 'Busca en TODO el histórico de merma (no solo un período corto) filtrando por producto, tipo, local y/o rango de meses. Usar para preguntas de merma de un producto específico, o para comparar merma entre meses distintos.',
+    description: 'Busca en TODO el histórico de merma (no solo un período corto) filtrando por producto, tipo, local y/o rango de meses. Usar para preguntas de merma de un producto específico, o para comparar merma entre meses distintos. Además de los totales agregados (porProducto, porLocal, porMes), el resultado trae registrosDetalle: la lista de movimientos individuales (fecha, producto, tipo, monto, local) tal como están en la planilla, más recientes primero — usala cuando pidan el detalle o quieran ver los movimientos uno por uno, no solo el total.',
     input_schema: {
       type: 'object',
       properties: {
