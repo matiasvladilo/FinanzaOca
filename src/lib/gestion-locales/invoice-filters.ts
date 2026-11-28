@@ -1,3 +1,4 @@
+import { INVOICE_COLUMNS, INVOICE_PAGE_SIZE } from './invoice-contract';
 import { isCalendarDate } from './invoice-input';
 
 export type InvoiceDateField = 'vencimiento' | 'ingreso';
@@ -46,4 +47,31 @@ export function parseInvoiceFilters(params: URLSearchParams): InvoiceFilters | n
   }
 
   return { dateField: rawField, desde, hasta, numero, monto };
+}
+
+/** Arma la consulta del listado. Vive acá y no en invoice-store porque ese
+ *  módulo importa 'server-only', que lanza excepción al importarse desde una
+ *  prueba: separarla permite verificar la consulta sin levantar el relay. */
+export function invoiceListQuery(
+  branch: string | null, page: number, pending: boolean,
+  expenseOptions: boolean, filters: InvoiceFilters | null,
+): URLSearchParams {
+  const query = new URLSearchParams({
+    select: INVOICE_COLUMNS, order: 'fecha_emision.desc,created_at.desc,id.desc',
+    limit: String(INVOICE_PAGE_SIZE + 1), offset: String((page - 1) * INVOICE_PAGE_SIZE),
+  });
+  if (branch) query.set('branch', 'eq.' + branch);
+  if (pending) query.set('solicitud', 'not.is.null');
+  if (expenseOptions) {
+    query.set('tipo', 'eq.GASTO');
+    query.set('estado', 'eq.registrada');
+  }
+  if (filters) {
+    const columna = filters.dateField === 'ingreso' ? 'fecha' : 'fecha_emision';
+    if (filters.desde) query.append(columna, 'gte.' + filters.desde);
+    if (filters.hasta) query.append(columna, 'lte.' + filters.hasta);
+    if (filters.numero) query.set('numero_factura', `ilike.*${filters.numero}*`);
+    if (filters.monto !== null) query.set('total_factura', 'eq.' + filters.monto);
+  }
+  return query;
 }

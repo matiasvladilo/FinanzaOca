@@ -2,19 +2,13 @@ import 'server-only';
 
 import { openRecordsRelay, RecordsStoreError as InvoiceStoreError } from './records-staging';
 import {
-  INVOICE_EVENT_PAGE_SIZE, INVOICE_PAGE_SIZE,
+  INVOICE_COLUMNS, INVOICE_EVENT_PAGE_SIZE, INVOICE_PAGE_SIZE,
   type InvoiceAction, type InvoiceEvent, type InvoicePeriod, type InvoiceRecord, type InvoiceSnapshot, type RecordsBranch,
 } from './invoice-contract';
+import { invoiceListQuery, type InvoiceFilters } from './invoice-filters';
 import type { InvoiceDraft } from './invoice-input';
 
 export { RecordsStoreError as InvoiceStoreError } from './records-staging';
-
-const columns = [
-  'id', 'sucursal:branch', 'fecha', 'fechaEmision:fecha_emision', 'tipo', 'proveedor',
-  'totalFactura:total_factura', 'mes', 'estado', 'subtipo', 'numeroCheque:numero_cheque',
-  'medioPago:medio_pago', 'informacionPago:informacion_pago', 'numeroFactura:numero_factura',
-  'creadoPor:created_by', 'creadoEn:created_at', 'solicitud', 'revision',
-].join(',');
 
 function draftColumns(invoice: InvoiceDraft) {
   return {
@@ -66,21 +60,12 @@ export async function openInvoiceStore(session: string | undefined) {
   const { call, readRows } = await openRecordsRelay(session, '/facturas');
 
   return {
-    list(branch: RecordsBranch | null, page: number, pending: boolean, expenseOptions = false) {
-      const query = new URLSearchParams({
-        select: columns, order: 'fecha_emision.desc,created_at.desc,id.desc',
-        limit: String(INVOICE_PAGE_SIZE + 1), offset: String((page - 1) * INVOICE_PAGE_SIZE),
-      });
-      if (branch) query.set('branch', 'eq.' + branch);
-      if (pending) query.set('solicitud', 'not.is.null');
-      if (expenseOptions) {
-        query.set('tipo', 'eq.GASTO');
-        query.set('estado', 'eq.registrada');
-      }
-      return readRows<InvoiceRecord>('', query);
+    list(branch: RecordsBranch | null, page: number, pending: boolean, expenseOptions = false,
+      filters: InvoiceFilters | null = null) {
+      return readRows<InvoiceRecord>('', invoiceListQuery(branch, page, pending, expenseOptions, filters));
     },
     async insert(branch: RecordsBranch, requestId: string, invoice: InvoiceDraft) {
-      const [saved] = await readRows<InvoiceRecord>('', new URLSearchParams({ select: columns }), {
+      const [saved] = await readRows<InvoiceRecord>('', new URLSearchParams({ select: INVOICE_COLUMNS }), {
         branch, request_id: requestId, subtipo: invoice.subtipo, ...draftColumns(invoice),
       });
       if (!saved) throw new InvoiceStoreError('upstream');

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseInvoiceFilters } from './invoice-filters';
+import { invoiceListQuery, parseInvoiceFilters, type InvoiceFilters } from './invoice-filters';
 
 function parse(query: string) {
   return parseInvoiceFilters(new URLSearchParams(query));
@@ -69,5 +69,52 @@ describe('parseInvoiceFilters', () => {
 
   test('ignora los filtros vacíos en vez de rechazarlos', () => {
     expect(parse('numero=&monto=&desde=')).toMatchObject({ numero: null, monto: null, desde: null });
+  });
+});
+
+const sinFiltros: InvoiceFilters = {
+  dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null,
+};
+
+describe('invoiceListQuery', () => {
+  test('sin filtros mantiene la consulta actual', () => {
+    const query = invoiceListQuery('bilbao', 1, false, false, null);
+    expect(query.get('branch')).toBe('eq.bilbao');
+    expect(query.get('offset')).toBe('0');
+    expect(query.get('order')).toBe('fecha_emision.desc,created_at.desc,id.desc');
+    expect(query.get('fecha_emision')).toBeNull();
+  });
+
+  test('el rango sobre el vencimiento usa fecha_emision', () => {
+    const query = invoiceListQuery(null, 1, false, false,
+      { ...sinFiltros, desde: '2026-10-01', hasta: '2026-10-31' });
+    expect(query.getAll('fecha_emision')).toEqual(['gte.2026-10-01', 'lte.2026-10-31']);
+  });
+
+  test('el rango sobre el ingreso usa fecha', () => {
+    const query = invoiceListQuery(null, 1, false, false,
+      { ...sinFiltros, dateField: 'ingreso', desde: '2026-10-01' });
+    expect(query.getAll('fecha')).toEqual(['gte.2026-10-01']);
+    expect(query.get('fecha_emision')).toBeNull();
+  });
+
+  test('el número busca por coincidencia parcial y el monto por igualdad', () => {
+    const query = invoiceListQuery(null, 1, false, false,
+      { ...sinFiltros, numero: 'A-12', monto: 450000 });
+    expect(query.get('numero_factura')).toBe('ilike.*A-12*');
+    expect(query.get('total_factura')).toBe('eq.450000');
+  });
+
+  test('los filtros conviven con la vista de pendientes y la paginación', () => {
+    const query = invoiceListQuery('bilbao', 2, true, false, { ...sinFiltros, monto: 1000 });
+    expect(query.get('solicitud')).toBe('not.is.null');
+    expect(query.get('total_factura')).toBe('eq.1000');
+    expect(query.get('offset')).toBe('50');
+  });
+
+  test('el selector de facturas para traspasos sigue acotando a gastos registrados', () => {
+    const query = invoiceListQuery('bilbao', 1, false, true, null);
+    expect(query.get('tipo')).toBe('eq.GASTO');
+    expect(query.get('estado')).toBe('eq.registrada');
   });
 });

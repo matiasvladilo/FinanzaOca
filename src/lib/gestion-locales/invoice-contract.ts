@@ -64,3 +64,11 @@ export type InvoicePeriod = {
   actualizadoEn: string;
   actualizadoPor: string;
 };
+
+/** Columnas que devuelve el listado, con el alias que usa la interfaz. */
+export const INVOICE_COLUMNS = [
+  'id', 'sucursal:branch', 'fecha', 'fechaEmision:fecha_emision', 'tipo', 'proveedor',
+  'totalFactura:total_factura', 'mes', 'estado', 'subtipo', 'numeroCheque:numero_cheque',
+  'medioPago:medio_pago', 'informacionPago:informacion_pago', 'numeroFactura:numero_factura',
+  'creadoPor:created_by', 'creadoEn:created_at', 'solicitud', 'revision',
+].join(',');
