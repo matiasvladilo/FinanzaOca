@@ -106,10 +106,19 @@ export default function InvoiceHistory({ scope, revision }: { scope: InvoiceScop
   const [result, setResult] = useState<{ key: string; value: HistoryResult } | null>(null);
   const [selected, setSelected] = useState<{ invoice: InvoiceRecord; trigger: HTMLButtonElement } | null>(null);
   const [confirmation, setConfirmation] = useState('');
+  const [form, setForm] = useState({ campoFecha: 'vencimiento', desde: '', hasta: '', numero: '', monto: '' });
+  const [applied, setApplied] = useState(form);
   const params = new URLSearchParams();
   if (filter) params.set('sucursal', filter);
   if (pending) params.set('pendientes', '1');
   if (page > 1) params.set('pagina', String(page));
+  // applied entra en query, y query en key: el efecto de carga se vuelve a
+  // disparar solo cuando cambian los filtros aplicados.
+  if (applied.desde || applied.hasta) params.set('campoFecha', applied.campoFecha);
+  if (applied.desde) params.set('desde', applied.desde);
+  if (applied.hasta) params.set('hasta', applied.hasta);
+  if (applied.numero) params.set('numero', applied.numero);
+  if (applied.monto) params.set('monto', applied.monto);
   const query = params.size > 0 ? '?' + params : '';
   const key = `${query}:${revision}:${retry}`;
   const current = result?.key === key ? result.value : undefined;
@@ -189,6 +198,50 @@ export default function InvoiceHistory({ scope, revision }: { scope: InvoiceScop
             }} />
           Solo solicitudes pendientes
         </label>
+        <form
+          className="flex w-full flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setApplied(form);
+            setPage(1);
+            setResult(null);
+            setSelected(null);
+            setConfirmation('');
+          }}
+        >
+          <div>
+            <label htmlFor="invoice-date-field" className="mb-1 block text-[13px] font-semibold">Buscar por fecha de</label>
+            <select id="invoice-date-field" className={controlClass} value={form.campoFecha}
+              onChange={(event) => setForm({ ...form, campoFecha: event.target.value })}>
+              <option value="vencimiento">Vencimiento</option>
+              <option value="ingreso">Ingreso</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="invoice-desde" className="mb-1 block text-[13px] font-semibold">Desde</label>
+            <input id="invoice-desde" type="date" className={controlClass} value={form.desde}
+              onChange={(event) => setForm({ ...form, desde: event.target.value })} />
+          </div>
+          <div>
+            <label htmlFor="invoice-hasta" className="mb-1 block text-[13px] font-semibold">Hasta</label>
+            <input id="invoice-hasta" type="date" className={controlClass} value={form.hasta}
+              onChange={(event) => setForm({ ...form, hasta: event.target.value })} />
+          </div>
+          <div>
+            <label htmlFor="invoice-numero" className="mb-1 block text-[13px] font-semibold">N.º de factura</label>
+            <input id="invoice-numero" className={controlClass} maxLength={100} value={form.numero}
+              onChange={(event) => setForm({ ...form, numero: event.target.value })} />
+          </div>
+          <div>
+            <label htmlFor="invoice-monto" className="mb-1 block text-[13px] font-semibold">Monto exacto</label>
+            <input id="invoice-monto" type="number" min={1} step={1} inputMode="numeric" className={controlClass}
+              value={form.monto} onChange={(event) => setForm({ ...form, monto: event.target.value })} />
+          </div>
+          <button type="submit"
+            className={`min-h-11 cursor-pointer rounded-xl bg-[var(--brand-navy)] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--brand-navy-dark)] ${focusClass}`}>
+            Aplicar filtros
+          </button>
+        </form>
       </div>
       {confirmation && <p role="status" className="px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] sm:px-5">{confirmation}</p>}
       {selected && (

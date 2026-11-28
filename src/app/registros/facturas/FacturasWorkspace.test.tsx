@@ -375,3 +375,27 @@ test('un vencimiento del mes en curso guarda al primer intento', async () => {
 
   expect(posts(fetchMock)).toHaveLength(1);
 });
+
+test('los filtros viajan en la consulta y vuelven a la primera página', async () => {
+  const fetchMock = mockedApi(async () => Response.json({ facturas: [] }));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+
+  await user.type(screen.getByLabelText('N.º de factura'), 'A-12');
+  await user.type(screen.getByLabelText('Monto exacto'), '450000');
+  await user.selectOptions(screen.getByLabelText('Buscar por fecha de'), 'ingreso');
+  await user.type(screen.getByLabelText('Desde'), '2026-10-01');
+  await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+
+  await waitFor(() => {
+    const urls = fetchMock.mock.calls
+      .filter(([, options]) => options?.method !== 'POST')
+      .map(([url]) => String(url));
+    const ultima = urls[urls.length - 1];
+    expect(ultima).toContain('numero=A-12');
+    expect(ultima).toContain('monto=450000');
+    expect(ultima).toContain('campoFecha=ingreso');
+    expect(ultima).toContain('desde=2026-10-01');
+    expect(ultima).not.toContain('pagina=');
+  });
+});
