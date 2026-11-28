@@ -35,7 +35,7 @@ function previewRequest(query: string) {
   vi.stubEnv('GESTION_LOCALES_CORTE_GASTOS', '{"produccion":"2026-09-01","bilbao":"2026-09-01"}');
   vi.mocked(requireAuth).mockResolvedValue({ user: { username: 'admin-test', role: 'admin' } });
   vi.mocked(loadAnalysisRows).mockResolvedValue({
-    invoices: [{ id: 'factura-prod', branch: 'produccion', fecha_emision: '2026-09-04', tipo: 'GASTO', proveedor: 'Amasadora',
+    invoices: [{ id: 'factura-prod', branch: 'produccion', fecha_emision: '2026-09-04', tipo: 'INGRESO', proveedor: 'Amasadora',
       total_factura: 150000, medio_pago: null, subtipo: 'Factura' }],
     transfers: [{ id: 'traspaso-prod', origen: 'produccion', destino: 'bilbao', fecha_imputacion: '2026-09-05', monto: 50000, factura_id: 'factura-prod' }],
   });
@@ -47,7 +47,7 @@ function previewRequest(query: string) {
   return req;
 }
 
-test('Producción preview combines staged expenses and waste with labeled synthetic revenue', async () => {
+test('Producción preview cuenta una factura tipo INGRESO como costo y proveedor', async () => {
   const req = previewRequest('fechaDesde=2026-09-01&fechaHasta=2026-09-30');
   const result = await GET(req);
 
@@ -85,7 +85,7 @@ test('la cuenta de Producción consulta con el permiso de solo lectura para su s
   expect(loadMermaAnalysisRows).toHaveBeenCalledWith('sesion-admin', 'produccion', '2026-09-01', true);
 });
 
-test('el informe de Producción atribuye sus ventas sintéticas y costos reales a cada fecha', async () => {
+test('el informe de Producción atribuye una factura tipo INGRESO como costo de su fecha', async () => {
   previewRequest('');
   const cutovers = { produccion: '2026-09-01', bilbao: '2026-09-01' };
 

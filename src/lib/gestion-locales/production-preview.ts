@@ -26,7 +26,7 @@ export async function loadPreviewProductionCosts({ session, cutovers, production
     ? await loadAnalysisRows(session, productionBranch, from > cutoff ? from : cutoff, productionReader)
     : { invoices: [], transfers: [] };
   const merged = mergeAnalysisExpenses([], recorded.invoices, recorded.transfers, cutovers, productionBranch, { includeProduction: true });
-  return [...historical, ...merged.filter(({ fecha, tipo }) => tipo === 'GASTO' && fecha >= from && fecha <= to)]
+  return [...historical, ...merged.filter(({ fecha }) => fecha >= from && fecha <= to)]
     .map(({ fecha, monto, proveedor }) => ({ ...calendarFields(fecha), local: 'Producción', monto, proveedor }));
 }
 
