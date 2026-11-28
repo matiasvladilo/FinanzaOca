@@ -37,6 +37,14 @@ Detener el servidor con Ctrl+C. Si Next actualiza `next-env.d.ts`, revisar el di
 - En la primera prueba con Webpack, la resolución de Google Fonts falló y Next usó una fuente de respaldo. El sandbox mantuvo bloqueado el tráfico saliente del servidor durante ambas pruebas.
 - La comprobación cubrió la pantalla de login. La sesión iniciada y los permisos por rol corresponden a las pruebas del primer incremento funcional.
 
+## Facturas: valores por defecto y filtros, 28 de noviembre de 2026
+
+El formulario ya no pregunta el tipo —toda factura se guarda como `GASTO`— y precarga la fecha de ingreso con hoy. Si el vencimiento no cae en el mes en curso, el primer envío se frena y pide confirmación, sin impedir la carga: registrar una factura del mes anterior es una operación normal.
+
+El listado se filtra por rango de fecha (a elección sobre el vencimiento o el ingreso), número de factura parcial y monto exacto. Los filtros se validan en la ruta y bajan a la consulta; filtrar en el navegador habría alcanzado solo a las 50 filas de la página visible.
+
+Línea base tras el cambio: 315 pruebas Vitest pasando y 5 omitidas, 47 de scripts, cero errores de TypeScript y lint limpio en los archivos modificados.
+
 ## Revisión de código del 27 de noviembre de 2026
 
 Se revisaron los veinte commits de la rama. Las políticas RLS, la derivación del alcance por rol y sucursal, la emisión de tokens y el manejo de credenciales fuera del repositorio se verificaron correctos. No hay secretos versionados. Se corrigieron tres puntos:
@@ -66,6 +74,7 @@ Se revisaron los veinte commits de la rama. Las políticas RLS, la derivación d
 - [x] Resolver la validación global de tipos y verificar `npm run build` en una copia aislada. También pasó la compilación con Webpack.
 - [x] Verificar el destino aislado y las diez migraciones, identificar las fuentes por configuración y probar los disparadores de informes con servicios simulados. [Validación antes de habilitar datos reales](gestion-locales.md#17-validación-antes-de-habilitar-datos-reales)
 - [x] Endurecer el disparador del cron y el marcador de aislamiento tras la revisión de código.
+- [x] Precargar los valores fijos de Facturas, avisar cuando el vencimiento cae fuera del mes en curso y filtrar el listado por fecha, número y monto. [Especificación](superpowers/specs/2026-11-27-facturas-valores-por-defecto-y-filtros-design.md) · [Plan](superpowers/plans/2026-11-28-facturas-valores-por-defecto-y-filtros.md)
 - [ ] **Bloqueo antes de habilitar envíos:** rotar `CRON_SECRET` en Netlify. Las funciones programadas anteriores a `4ea9bd3` construían la URL con `?secret=` y la registraban completa con `console.log`, por lo que el valor vigente quedó en los logs de funciones de cualquier despliegue que haya corrido esa versión. La rotación es independiente del arreglo de código.
 - [ ] Confirmar la rama de destino, las conexiones de Producción y las fechas de corte reales por sucursal.
 - [ ] Verificar los interruptores, el remitente y la entrega a un destinatario autorizado antes de habilitar envíos.
