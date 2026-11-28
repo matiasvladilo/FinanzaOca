@@ -120,7 +120,9 @@ export async function forwardInvoiceRequest(request, { fetchImpl = fetch, signal
   if (onlyHeader(headersDistinct, 'host') !== `${localHost}:${relayPort}`) {
     return relayError(400, 'invalid_host');
   }
-  const target = /^(\/(?:facturas|traspasos|cierres|mermas|historial)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
+  // Este filtro corre antes que la tabla de rutas: un prefijo que falte acá
+  // deja la ruta en 404 por más que esté registrada más arriba.
+  const target = /^(\/(?:facturas|traspasos|cierres|mermas|historial|catalogos)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
   const route = target ? routes.get(target[1]) : undefined;
   if (!route || (target[2] && !route.allowQuery)) {
     return relayError(404, 'invalid_path');

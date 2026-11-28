@@ -86,3 +86,20 @@ test('rechaza una resolución sin motivo', async () => {
   expect(response.status).toBe(400);
   expect(resolve).not.toHaveBeenCalled();
 });
+
+test('distingue un duplicado real de cualquier otro fallo', async () => {
+  const { CatalogoStoreError } = await import('@/lib/gestion-locales/catalogo-store');
+  const cuerpo = { catalogo: 'proveedor', valor: 'Molinos del Sur' };
+
+  create.mockRejectedValueOnce(new CatalogoStoreError('duplicate'));
+  const duplicado = await POST(await request(bilbao, '', cuerpo));
+  expect(duplicado.status).toBe(409);
+  expect((await duplicado.json()).message).toMatch(/ya existe/i);
+
+  // Un relay caído no es un duplicado: decirlo manda a buscar al lugar
+  // equivocado, que es exactamente lo que pasó en la primera prueba manual.
+  create.mockRejectedValueOnce(new CatalogoStoreError('upstream'));
+  const caido = await POST(await request(bilbao, '', cuerpo));
+  expect(caido.status).toBe(503);
+  expect((await caido.json()).message).not.toMatch(/ya existe/i);
+});

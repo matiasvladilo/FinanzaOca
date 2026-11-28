@@ -283,3 +283,30 @@ test('CLI rejects arbitrary arguments before starting a listener', () => {
   assert.match(result.stderr, /takes no arguments/);
   assert.doesNotMatch(result.stderr, /arbitrary-command/);
 });
+
+test('reaches the catalog table and its two actions', async () => {
+  // La tabla de rutas no alcanza: hay una expresión regular de prefijos
+  // permitidos que corre antes, y olvidarla deja la ruta en 404.
+  for (const [url, method, recurso] of [
+    ['/catalogos?select=*&catalogo=eq.proveedor', 'GET', 'gestion_locales_catalogos'],
+    ['/catalogos/crear', 'POST', 'rpc/gestion_locales_catalogo_crear'],
+    ['/catalogos/resolver', 'POST', 'rpc/gestion_locales_catalogo_resolver'],
+  ]) {
+    let pedido;
+    const response = await forwardInvoiceRequest(
+      request({
+        url, method,
+        chunks: method === 'POST' ? ['{}'] : [],
+        headers: method === 'POST' ? { 'content-type': ['application/json'] } : {},
+      }),
+      {
+        fetchImpl: async (destino) => {
+          pedido = String(destino);
+          return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+        },
+      },
+    );
+    assert.equal(response.status, 200, `${method} ${url}`);
+    assert.ok(pedido.includes(recurso), `${pedido} debería apuntar a ${recurso}`);
+  }
+});
