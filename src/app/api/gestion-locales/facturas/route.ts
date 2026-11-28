@@ -4,6 +4,7 @@ import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/aut
 import {
   INVOICE_ADMIN_ACTIONS, INVOICE_EVENT_PAGE_SIZE, INVOICE_PAGE_SIZE, INVOICE_REQUEST_ACTIONS, MAX_INVOICE_REASON,
 } from '@/lib/gestion-locales/invoice-contract';
+import { parseInvoiceFilters } from '@/lib/gestion-locales/invoice-filters';
 import { isCalendarDate, validateInvoiceInput, type InvoiceDraft } from '@/lib/gestion-locales/invoice-input';
 import { InvoiceStoreError, openInvoiceStore } from '@/lib/gestion-locales/invoice-store';
 import { readRecordsFields, recordsReply as reply, recordsUuid as uuid } from '@/lib/gestion-locales/records-api';
@@ -66,6 +67,8 @@ export async function GET(req: NextRequest) {
   const branch = resolveRecordsBranch(actor, params.get('sucursal') ?? undefined);
   if (!branch.ok) return branch.reason === 'outside-scope'
     ? forbidden() : reply({ message: 'Selecciona una sucursal válida.' }, 400);
+  const filters = parseInvoiceFilters(params);
+  if (!filters) return reply({ message: 'Revisa los filtros de la consulta.' }, 400);
 
   try {
     const store = await openInvoiceStore(req.cookies.get(SESSION_COOKIE)?.value);
@@ -75,7 +78,7 @@ export async function GET(req: NextRequest) {
       if (!eventos.length && page === '1') return missingInvoice();
       return reply({ eventos: eventos.slice(0, INVOICE_EVENT_PAGE_SIZE), ...(eventos.length > INVOICE_EVENT_PAGE_SIZE ? { hayMas: true } : {}) });
     }
-    const facturas = await store.list(branch.branch, Number(page), pending === '1');
+    const facturas = await store.list(branch.branch, Number(page), pending === '1', false, filters);
     return reply({ facturas: facturas.slice(0, INVOICE_PAGE_SIZE), ...(facturas.length > INVOICE_PAGE_SIZE ? { hayMas: true } : {}) });
   } catch (error) {
     return storeFailure(error);

@@ -74,7 +74,7 @@ test('pagina facturas y solicitudes pendientes sin ampliar el alcance', async ()
   const result = await secondPage.json();
   expect(result.hayMas).toBe(true);
   expect(result.facturas).toHaveLength(50);
-  expect(list).toHaveBeenCalledWith('bilbao', 2, true);
+  expect(list).toHaveBeenCalledWith('bilbao', 2, true, false, { dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null });
   expect((await GET(await request(bilbao, '?pagina=0'))).status).toBe(400);
   expect((await GET(await request(bilbao, '?pagina=2&sucursal=la-reina'))).status).toBe(403);
   expect((await GET(await request(bilbao, '?factura=' + lifecycle.facturaId + '&pagina=2'))).status).toBe(200);
@@ -136,7 +136,7 @@ test('el local lista solo su sucursal y no puede elegir otra', async () => {
   const res = await GET(await request(bilbao));
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ facturas: [] });
-  expect(list).toHaveBeenCalledWith('bilbao', 1, false);
+  expect(list).toHaveBeenCalledWith('bilbao', 1, false, false, { dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null });
 
   list.mockClear();
   expect((await GET(await request(bilbao, '?sucursal=la-reina'))).status).toBe(403);
@@ -145,9 +145,9 @@ test('el local lista solo su sucursal y no puede elegir otra', async () => {
 
 test('el administrador lista todas o solo la sucursal elegida', async () => {
   expect((await GET(await request(admin))).status).toBe(200);
-  expect(list).toHaveBeenCalledWith(null, 1, false);
+  expect(list).toHaveBeenCalledWith(null, 1, false, false, { dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null });
   expect((await GET(await request(admin, '?sucursal=La+Reina'))).status).toBe(200);
-  expect(list).toHaveBeenCalledWith('la-reina', 1, false);
+  expect(list).toHaveBeenCalledWith('la-reina', 1, false, false, { dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null });
 });
 
 test('deniega roles heredados aunque la sesión sea válida', async () => {
@@ -205,4 +205,28 @@ test('limita los bytes recibidos aunque el cliente omita Content-Length', async 
   expect(req.headers.has('content-length')).toBe(false);
   expect((await POST(req)).status).toBe(413);
   expect(insert).not.toHaveBeenCalled();
+});
+
+test('rechaza filtros malformados sin tocar el store', async () => {
+  for (const query of ['?monto=0', '?numero=%25', '?desde=2026-02-30', '?campoFecha=creacion',
+    '?desde=2026-10-31&hasta=2026-10-01']) {
+    const response = await GET(await request(bilbao, query));
+    expect(response.status).toBe(400);
+  }
+  expect(list).not.toHaveBeenCalled();
+});
+
+test('pasa los filtros válidos al store', async () => {
+  const response = await GET(await request(
+    bilbao, '?numero=A-12&monto=450000&campoFecha=ingreso&desde=2026-10-01'));
+  expect(response.status).toBe(200);
+  expect(list).toHaveBeenCalledWith('bilbao', 1, false, false, {
+    dateField: 'ingreso', desde: '2026-10-01', hasta: null, numero: 'A-12', monto: 450000,
+  });
+});
+
+test('un perfil local no puede leer otra sucursal aunque mande filtros', async () => {
+  const response = await GET(await request(bilbao, '?sucursal=la-reina&monto=1000'));
+  expect(response.status).toBe(403);
+  expect(list).not.toHaveBeenCalled();
 });
