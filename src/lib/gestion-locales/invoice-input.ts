@@ -78,6 +78,11 @@ export function validateInvoiceInput(input: unknown): InvoiceResult {
   }
   const numeroCheque = medioPago === 'Cheque' ? optionalText('numeroCheque') : null;
   if (medioPago === 'Cheque' && !numeroCheque) errors.numeroCheque ??= 'Ingresa el número de cheque.';
+  // Se guarda como texto para conservar los ceros iniciales, pero el contenido
+  // es numérico: el filtro del formulario no alcanza como control.
+  else if (numeroCheque && !/^\d+$/.test(numeroCheque)) {
+    errors.numeroCheque ??= 'El número de cheque solo admite dígitos.';
+  }
 
   const optional = {
     informacionPago: optionalText('informacionPago'),

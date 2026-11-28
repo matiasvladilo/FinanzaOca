@@ -130,7 +130,8 @@ test('el administrador corrige datos y confirma explícitamente si el período e
   await user.click(screen.getByRole('button', { name: 'Corregir factura' }));
   const detail = screen.getByRole('region', { name: 'Detalle de factura' });
   const total = within(detail).getByLabelText('Total factura (CLP)');
-  expect(total).toHaveValue(15000);
+  // El campo es de texto con filtro de dígitos, no type="number".
+  expect(total).toHaveValue('15000');
   await user.clear(total);
   await user.type(total, '30000');
   await user.type(within(detail).getByLabelText('Motivo'), 'Importe cotejado');
@@ -398,4 +399,19 @@ test('los filtros viajan en la consulta y vuelven a la primera página', async (
     expect(ultima).toContain('desde=2026-10-01');
     expect(ultima).not.toContain('pagina=');
   });
+});
+
+test('el monto y el número de cheque descartan todo lo que no sea un dígito', async () => {
+  mockedApi(async () => Response.json({ facturas: [] }));
+  const user = userEvent.setup();
+  render(<FacturasWorkspace scope={{ role: 'local', branch: 'bilbao' }} />);
+
+  // 1e5 es notación científica válida para un input numérico: Number('1e5')
+  // da 100000, así que se guardaría un monto que nadie escribió.
+  await user.type(screen.getByLabelText('Total factura (CLP)'), '1e5x-2.3');
+  expect(screen.getByLabelText('Total factura (CLP)')).toHaveValue('1523');
+
+  await user.selectOptions(screen.getByLabelText('Medio de pago'), 'Cheque');
+  await user.type(screen.getByLabelText('Número de cheque'), 'AB-00 12');
+  expect(screen.getByLabelText('Número de cheque')).toHaveValue('0012');
 });

@@ -111,3 +111,15 @@ test('un tipo presente pero inválido sigue siendo un error', () => {
     ok: false, errors: { tipo: expect.any(String) },
   });
 });
+
+test('rechaza un número de cheque con letras', () => {
+  expect(validateInvoiceInput({ ...invoice, medioPago: 'Cheque', numeroCheque: 'AB123' })).toMatchObject({
+    ok: false, errors: { numeroCheque: expect.any(String) },
+  });
+});
+
+test('conserva los ceros iniciales de un cheque numérico', () => {
+  expect(validateInvoiceInput({ ...invoice, medioPago: 'Cheque', numeroCheque: '00004' })).toMatchObject({
+    ok: true, invoice: { numeroCheque: '00004' },
+  });
+});
