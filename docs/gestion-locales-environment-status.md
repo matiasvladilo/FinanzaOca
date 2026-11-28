@@ -45,6 +45,18 @@ El listado se filtra por rango de fecha (a elección sobre el vencimiento o el i
 
 Línea base tras el cambio: 315 pruebas Vitest pasando y 5 omitidas, 47 de scripts, cero errores de TypeScript y lint limpio en los archivos modificados.
 
+## Catálogos compartidos, 28 de noviembre de 2026
+
+Proveedor, tipo de merma, producto y persona de retiro corporativo se eligen de un catálogo compartido en vez de escribirse a mano. Quien carga puede agregar un valor nuevo y seguir trabajando: nace en estado pendiente y un administrador lo aprueba o lo fusiona desde `/registros/catalogos`. Con tipo Corporativo el segundo campo de Merma pasa a pedir la persona que retiró.
+
+El catálogo es consultivo: los registros siguen guardando texto y no se tocó ninguna tabla existente. **Fusionar no reescribe registros ya guardados**, porque saltearía el historial de auditoría; el beneficio es hacia adelante.
+
+La migración `20261128120000_gestion_locales_catalogos.sql` está aplicada en la rama `gestion-locales-staging` (allí figura con la marca `20261128194439`, que asigna el servidor). Producción no la tiene: es otra instancia y su última migración sigue siendo la del 16 de noviembre.
+
+`scripts/extraer-catalogos.mjs` agrupa los valores de las planillas con sus variantes para revisarlos antes de sembrarlos. Necesita credenciales de Google Sheets, así que recibe las filas ya exportadas y no corre en el worktree aislado.
+
+Línea base tras el cambio: 358 pruebas Vitest pasando y 5 omitidas, 52 de scripts, cero errores de TypeScript y lint limpio en los archivos del módulo.
+
 ## Revisión de código del 27 de noviembre de 2026
 
 Se revisaron los veinte commits de la rama. Las políticas RLS, la derivación del alcance por rol y sucursal, la emisión de tokens y el manejo de credenciales fuera del repositorio se verificaron correctos. No hay secretos versionados. Se corrigieron tres puntos:
@@ -74,7 +86,8 @@ Se revisaron los veinte commits de la rama. Las políticas RLS, la derivación d
 - [x] Resolver la validación global de tipos y verificar `npm run build` en una copia aislada. También pasó la compilación con Webpack.
 - [x] Verificar el destino aislado y las diez migraciones, identificar las fuentes por configuración y probar los disparadores de informes con servicios simulados. [Validación antes de habilitar datos reales](gestion-locales.md#17-validación-antes-de-habilitar-datos-reales)
 - [x] Endurecer el disparador del cron y el marcador de aislamiento tras la revisión de código.
-- [x] Precargar los valores fijos de Facturas, avisar cuando el vencimiento cae fuera del mes en curso y filtrar el listado por fecha, número y monto. [Especificación](superpowers/specs/2026-11-27-facturas-valores-por-defecto-y-filtros-design.md) · [Plan](superpowers/plans/2026-11-28-facturas-valores-por-defecto-y-filtros.md)
+- [x] Precargar los valores fijos de Facturas, avisar cuando el vencimiento cae fuera del mes en curso y filtrar el listado por fecha, número y monto.
+- [x] Catálogos compartidos de proveedores, tipos de merma, productos y personas de retiro, con alta pendiente y revisión del administrador. [Especificación](superpowers/specs/2026-11-28-catalogos-gestion-locales-design.md) · [Plan](superpowers/plans/2026-11-28-catalogos-gestion-locales.md) [Especificación](superpowers/specs/2026-11-27-facturas-valores-por-defecto-y-filtros-design.md) · [Plan](superpowers/plans/2026-11-28-facturas-valores-por-defecto-y-filtros.md)
 - [ ] **Bloqueo antes de habilitar envíos:** rotar `CRON_SECRET` en Netlify. Las funciones programadas anteriores a `4ea9bd3` construían la URL con `?secret=` y la registraban completa con `console.log`, por lo que el valor vigente quedó en los logs de funciones de cualquier despliegue que haya corrido esa versión. La rotación es independiente del arreglo de código.
 - [ ] Confirmar la rama de destino, las conexiones de Producción y las fechas de corte reales por sucursal.
 - [ ] Verificar los interruptores, el remitente y la entrega a un destinatario autorizado antes de habilitar envíos.
