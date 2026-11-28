@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, Store, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, Store, Tags, Trash2 } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import LogoutButton from '@/components/layout/LogoutButton';
 import { getSucursalConfig } from '@/config/sucursales';
@@ -13,6 +13,12 @@ const modules = [
   { id: 'cierre-caja', title: 'Cierre de caja', icon: ClipboardList, description: 'Registra las ventas del día y consulta los cierres por sucursal.' },
   { id: 'merma', title: 'Merma', icon: Trash2, description: 'Registra mermas y consulta sus ajustes por sucursal.' },
   { id: 'historial', title: 'Historial', icon: History, description: 'Consulta los cambios, motivos y usuarios que los registraron.' },
+];
+
+/** Solo para administradores: la página de catálogos no muestra el panel a
+ *  un perfil local, así que ofrecerle el acceso sería un camino sin salida. */
+const adminModules = [
+  { id: 'catalogos', title: 'Catálogos', icon: Tags, description: 'Aprueba, descarta o fusiona los valores que proponen los locales.' },
 ];
 
 export default async function RegistrosPage() {
@@ -33,7 +39,7 @@ export default async function RegistrosPage() {
           {branch ? `Sucursal asignada: ${scope}` : scope}
         </p>
         <ul className="space-y-4">
-          {modules.map(({ id, title, description, icon: Icon }) => (
+          {[...modules, ...(user.role === 'admin' ? adminModules : [])].map(({ id, title, description, icon: Icon }) => (
             <li key={id}>
               <Link
                 href={`/registros/${id}`}
