@@ -21,7 +21,11 @@ export function validarResolucion(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const campos = body as Record<string, unknown>;
   const id = typeof campos.id === 'string' && UUID.test(campos.id) ? campos.id : null;
-  const estado = campos.estado === 'aprobado' || campos.estado === 'descartado' ? campos.estado : null;
+  // Escrito rama por rama: TypeScript no estrecha unknown a través del || en
+  // un ternario, y el tipo literal es lo que consume el store.
+  const estado: 'aprobado' | 'descartado' | null = campos.estado === 'aprobado'
+    ? 'aprobado'
+    : campos.estado === 'descartado' ? 'descartado' : null;
   const motivo = typeof campos.motivo === 'string' ? campos.motivo.trim() : '';
   const destinoCrudo = campos.destino;
   // undefined marca un destino presente pero inválido, que no es lo mismo que

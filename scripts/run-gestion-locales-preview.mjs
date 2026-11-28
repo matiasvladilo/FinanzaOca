@@ -29,6 +29,9 @@ const routes = new Map([
   ['/mermas/crear', { resource: 'rpc/gestion_locales_merma_crear', methods: ['POST'], allowQuery: false }],
   ['/mermas/accion', { resource: 'rpc/gestion_locales_merma_accion', methods: ['POST'], allowQuery: false }],
   ['/historial', { resource: 'gestion_locales_historial', methods: ['GET'], allowQuery: true }],
+  ['/catalogos', { resource: 'gestion_locales_catalogos', methods: ['GET'], allowQuery: true }],
+  ['/catalogos/crear', { resource: 'rpc/gestion_locales_catalogo_crear', methods: ['POST'], allowQuery: false }],
+  ['/catalogos/resolver', { resource: 'rpc/gestion_locales_catalogo_resolver', methods: ['POST'], allowQuery: false }],
 ]);
 const maximumBodyBytes = 24 * 1024;
 const upstreamTimeoutMilliseconds = 15_000;

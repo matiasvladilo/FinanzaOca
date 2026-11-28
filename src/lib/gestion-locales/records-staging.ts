@@ -50,7 +50,7 @@ async function loadStagingAccess() {
 
 let stagingAccess: ReturnType<typeof loadStagingAccess> | undefined;
 
-type RecordsResource = '/facturas' | '/traspasos' | '/cierres' | '/mermas' | '/historial';
+type RecordsResource = '/facturas' | '/traspasos' | '/cierres' | '/mermas' | '/historial' | '/catalogos';
 const productionResources: readonly RecordsResource[] = ['/facturas', '/traspasos', '/mermas'];
 
 export async function openRecordsRelay(session: string | undefined, resource: RecordsResource, purpose: RecordsTokenPurpose = 'records') {
