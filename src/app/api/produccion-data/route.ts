@@ -120,6 +120,29 @@ export function calcularVentasPorMes(
     });
 }
 
+/**
+ * Venta real de Producción por mes: solo el pan a clientes externos.
+ *
+ * Lo que Producción le vende a las sucursales por ConectOca no es venta del
+ * grupo — la sucursal registra esa misma plata como costo propio (proveedor
+ * "Panadería y Pastelería", ver normalizeProveedorName en
+ * src/lib/data/parsers.ts), así que contarla acá la duplicaría. Lo único que
+ * entra plata de afuera es el pan externo (Control Pan).
+ *
+ * Distinta de calcularVentasPorMes, que devuelve el VOLUMEN producido
+ * (interno + externo) y solo sirve para los ratios de la página de Producción.
+ */
+export function calcularVentasExternasPorMes(
+  panExternoPorMes: Record<string, number>,
+): { key: string; mes: string; ventas: number }[] {
+  return Object.entries(panExternoPorMes)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, monto]) => {
+      const [anio, mes] = key.split('-');
+      return { key, mes: getMesLabel(parseInt(mes), parseInt(anio)), ventas: monto };
+    });
+}
+
 // ── Rango de fechas ──────────────────────────────────────────────────────────
 function getDateRange(params: {
   mesDesde?: string; mesHasta?: string;
@@ -669,18 +692,30 @@ export async function GET(req: NextRequest) {
       if (!categoriasExcluidas.has(categoria)) return s;
       return s + Number(item.quantity ?? 0) * Number(item.price ?? 0);
     }, 0);
-    const ventasConectOca = totalOrdersSum - bebidasItems;
+    // Venta intercompañía: lo que Producción le vende a las sucursales por
+    // ConectOca, ya neto de la rama Distribuidora (ver esCategoriaDistribuidora).
+    const ventasInternas  = totalOrdersSum - bebidasItems;
     const totalPedidos    = orders.length;
     // Pan externo: se usa deuda total generada (= lo vendido, independiente de cobro)
     const panExternoKpi   = controlPan?.kpi.totalDeudaGenerada ?? 0;
-    const totalVentas     = ventasConectOca + panExternoKpi;
-    const rentabilidad    = totalVentas > 0
-      ? Math.round(((totalVentas - totalCostos - totalMerma) / totalVentas) * 100)
+    // Venta real del grupo = SOLO la externa. La venta a las sucursales no es
+    // plata que entre de afuera: el local ya la anota como costo propio
+    // (proveedor "Panadería y Pastelería"), así que sumarla acá la duplicaría.
+    const totalVentas      = panExternoKpi;
+    // Volumen producido: base de TODOS los ratios de la página de Producción
+    // (% de costos, % de merma, rentabilidad, participación por producto,
+    // ticket promedio). Nunca entra en un total consolidado.
+    const volumenProducido = ventasInternas + panExternoKpi;
+    const rentabilidad    = volumenProducido > 0
+      ? Math.round(((volumenProducido - totalCostos - totalMerma) / volumenProducido) * 100)
       : 0;
 
-    // ── Ventas por mes: (orders.total - bebidas del mes real) + pan externo del mes ──
+    // ── Series por mes ───────────────────────────────────────────────────────
+    // ventasPorMes = volumen producido, para el gráfico de la página de
+    // Producción. ventasExternasPorMes = lo único que puede sumar al dashboard.
     const panExternoPorMes = controlPan?.deudaPorMes ?? {};
     const ventasPorMes = calcularVentasPorMes(orders, items, productCategoryMap, categoriasExcluidas, panExternoPorMes);
+    const ventasExternasPorMes = calcularVentasExternasPorMes(panExternoPorMes);
 
     // ── Gastos por mes (Facturas) ─────────────────────────────────────────────
     const gastosMesMap: Record<string, { mes: number; anio: number; monto: number }> = {};
@@ -804,8 +839,8 @@ export async function GET(req: NextRequest) {
 
     // ── Variante "mes completo" para el toggle Total/Hasta hoy ─────────────
     const totalCostosFinDeMes  = gastosFinDeMes.reduce((s, r) => s + r.monto, 0);
-    const rentabilidadFinDeMes = totalVentas > 0
-      ? Math.round(((totalVentas - totalCostosFinDeMes - totalMerma) / totalVentas) * 100)
+    const rentabilidadFinDeMes = volumenProducido > 0
+      ? Math.round(((volumenProducido - totalCostosFinDeMes - totalMerma) / volumenProducido) * 100)
       : 0;
     const gastosMesMapFinDeMes: Record<string, { mes: number; anio: number; monto: number }> = {};
     for (const r of gastosFinDeMes) {
@@ -824,8 +859,9 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      kpi: { totalVentas, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
+      kpi: { totalVentas, ventasInternas, volumenProducido, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
       ventasPorMes,
+      ventasExternasPorMes,
       gastosPorMes,
       mermasPorMes,
       topProductos,

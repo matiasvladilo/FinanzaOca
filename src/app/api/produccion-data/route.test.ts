@@ -11,7 +11,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseClient: vi.fn() }));
 vi.mock('@/lib/supabase-controlpan', () => ({ getControlPanClient: vi.fn() }));
 vi.mock('@/lib/auth-api', () => ({ requireAuth: vi.fn() }));
 
-import { calcularVentasPorMes, fetchControlPan } from './route';
+import { calcularVentasExternasPorMes, calcularVentasPorMes, fetchControlPan } from './route';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 
 // Simula el query builder de Supabase: thenable en cada paso de la cadena,
@@ -139,5 +139,23 @@ describe('fetchControlPan', () => {
     const resultado = await fetchControlPan(new Date(2025, 10, 1), new Date(2026, 9, 31));
 
     expect(resultado?.kpi.totalPagado).toBe(1500 * 100);
+  });
+});
+
+describe('calcularVentasExternasPorMes', () => {
+  test('devuelve un punto por mes con pan externo, ordenado por mes', () => {
+    const resultado = calcularVentasExternasPorMes({ '2026-09': 517000, '2026-08': 430000 });
+    expect(resultado.map(v => v.key)).toEqual(['2026-08', '2026-09']);
+    expect(resultado.map(v => v.ventas)).toEqual([430000, 517000]);
+  });
+
+  test('cada punto trae la etiqueta de mes legible', () => {
+    const resultado = calcularVentasExternasPorMes({ '2026-09': 517000 });
+    expect(resultado[0].mes).toEqual(expect.any(String));
+    expect(resultado[0].mes.length).toBeGreaterThan(0);
+  });
+
+  test('sin pan externo no hay ventas', () => {
+    expect(calcularVentasExternasPorMes({})).toEqual([]);
   });
 });
