@@ -534,17 +534,31 @@ export default function DashboardPage() {
 
   // Series históricas de Producción por mes — se traen una sola vez que haya
   // meses disponibles (no solo cuando se elige "comparar por sucursal"),
-  // porque el gráfico "Ventas vs Gastos — Por Mes" las necesita siempre. El
-  // ref evita reintentos infinitos si la API responde ok con un array vacío
-  // (Supabase sin configurar, o un error transitorio en la paginación de
-  // fetchVentasSupabase) — sin él, guardar {} dispara el efecto de nuevo.
-  const produccionHistoricoFetchedRef = useRef(false);
+  // porque el gráfico "Ventas vs Gastos — Por Mes" las necesita siempre.
+  //
+  // El ref guarda el rango ya resuelto y evita reintentos infinitos si la API
+  // responde ok con un array vacío (Supabase sin configurar, o un error
+  // transitorio en la paginación de fetchVentasSupabase) — sin él, guardar {}
+  // dispara el efecto de nuevo.
+  //
+  // Ojo con el orden: React corre el cleanup del efecto viejo ANTES del nuevo.
+  // Si el ref se marcara al lanzar el fetch, un cambio de mes que pise la
+  // respuesta en vuelo la descartaría (cancelled) y el guard impediría
+  // reintentar, dejando produccionPorMes en {} por el resto de la sesión (el
+  // tooltip del gráfico perdía la venta externa de Producción). Por eso el ref
+  // se marca recién cuando la respuesta se aplicó, y el cleanup lo libera si
+  // todavía estaba en vuelo.
+  const produccionHistoricoRangoRef = useRef<string | null>(null);
   useEffect(() => {
     if (!ccData?.mesesDisponibles?.length) return;
-    if (produccionHistoricoFetchedRef.current) return;
-    produccionHistoricoFetchedRef.current = true;
 
     const meses = [...ccData.mesesDisponibles].sort();
+    const rango = `${meses[0]}..${meses[meses.length - 1]}`;
+    if (produccionHistoricoRangoRef.current === rango) return;
+    // Marca de "en vuelo para este rango": evita lanzar dos fetches iguales.
+    produccionHistoricoRangoRef.current = rango;
+    let resuelto = false;
+
     const params = new URLSearchParams({
       local: 'todos',
       mesDesde: meses[0],
@@ -555,7 +569,11 @@ export default function DashboardPage() {
     fetch(`/api/produccion-data?${params}`)
       .then(r => r.json())
       .then(d => {
-        if (cancelled || !d?.ok) return;
+        if (cancelled) return;
+        // Tanto el ok vacío como el error dejan el rango marcado: no hay
+        // reintento automático, igual que antes.
+        resuelto = true;
+        if (!d?.ok) return;
         // ventasExternasPorMes, NO ventasPorMes: esta última es el volumen
         // producido (incluye la venta intercompañía) y solo sirve adentro de
         // la página de Producción.
@@ -563,9 +581,15 @@ export default function DashboardPage() {
         for (const item of d.ventasExternasPorMes ?? []) ventas[item.key] = item.ventas ?? 0;
         setProduccionPorMes(ventas);
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) resuelto = true; });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Se canceló en vuelo: liberar el rango para que el próximo run reintente.
+      if (!resuelto && produccionHistoricoRangoRef.current === rango) {
+        produccionHistoricoRangoRef.current = null;
+      }
+    };
   }, [ccData]);
 
   // ── Sucursales para el filtro del Header ─────────────────────────────────
