@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Skeleton from '@/components/ui/Skeleton';
 
 function formatCLPInt(v: number) {
@@ -25,12 +26,33 @@ interface ResumenSucursalesProps {
    * gastos" (Distribuidora), que ni siquiera tienen venta propia que mostrar.
    */
   gastosReferenciales?: string[];
+  /**
+   * Cuánto de lo que gastó cada sucursal fue comprarle a otra unidad del grupo
+   * (hoy: el pan que le compra a Producción, proveedor "Panadería y
+   * Pastelería"). Habilita el toggle "Sin compras internas" de esta tarjeta.
+   *
+   * Si no se pasa, el toggle no aparece y la tarjeta se comporta como antes.
+   */
+  gastosIntercompania?: Record<string, number>;
 }
 
 export default function ResumenSucursales({
   distribucion, gastosPorSucursal, totalVentas, loading, gastosReferenciales = [],
+  gastosIntercompania,
 }: ResumenSucursalesProps) {
+  // Por defecto se descuentan las compras internas: esa plata no sale del
+  // grupo, así que el Índice 60 "limpio" de cada local es el que la excluye.
+  // El toggle permite volver a la vista de siempre, donde cada local carga su
+  // costo de mercadería completo, que es como lo gestiona su encargado.
+  const [sinIntercompania, setSinIntercompania] = useState(true);
+
   if (loading) return <Skeleton className="h-full min-h-[200px]" />;
+
+  const hayIntercompania = !!gastosIntercompania
+    && Object.values(gastosIntercompania).some(v => v > 0);
+  const descontando = hayIntercompania && sinIntercompania;
+  const intercompaniaDe = (nombre: string) =>
+    descontando ? (gastosIntercompania?.[nombre] ?? 0) : 0;
 
   // Unidades que aportan gastos pero no ventas (hoy: Distribuidora, que
   // vende a costo a los locales — su gasto ya está contado en las Facturas
@@ -38,26 +60,47 @@ export default function ResumenSucursales({
   // en el total del pie, igual que en "Gastos Totales" del dashboard).
   const referenciales = new Set(gastosReferenciales);
   const conVentas  = new Set(distribucion.map(d => d.nombre));
-  const totalGastos = Object.entries(gastosPorSucursal)
-    .filter(([nombre]) => conVentas.has(nombre) && !referenciales.has(nombre))
-    .reduce((s, [, v]) => s + v.gastos, 0);
-  // Una unidad referencial sin ventas en el período (ej. un mes sin pan
-  // externo) cae acá igual, pero se sigue pintando como referencial: su gasto
-  // no suma al pie y no es una fila "solo gastos" como Distribuidora.
+  const gastoDe = (nombre: string) =>
+    Math.max(0, (gastosPorSucursal[nombre]?.gastos ?? 0) - intercompaniaDe(nombre));
+  const totalGastos = Object.keys(gastosPorSucursal)
+    .filter(nombre => conVentas.has(nombre) && !referenciales.has(nombre))
+    .reduce((s, nombre) => s + gastoDe(nombre), 0);
+  // Unidades sin venta propia en el período: Distribuidora siempre, y también
+  // una referencial que ese mes no vendió nada afuera (ej. un mes sin pan
+  // externo). Todas van con el mismo trato referencial, ver el comentario de
+  // la fila más abajo.
   const soloGastos = Object.entries(gastosPorSucursal)
     .filter(([nombre, v]) => !conVentas.has(nombre) && v.gastos > 0)
     .sort(([, a], [, b]) => b.gastos - a.gastos)
-    .map(([nombre, v]) => ({ nombre, gastos: v.gastos, esReferencial: referenciales.has(nombre) }));
+    .map(([nombre, v]) => ({ nombre, gastos: v.gastos }));
 
   const hayFilas = distribucion.length > 0 || soloGastos.length > 0;
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-gray-800 h-full">
-      <div className="mb-4">
-        <h3 className="text-[14px] font-bold text-gray-900 dark:text-white">Resumen por Sucursal</h3>
-        <p className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-widest mt-0.5">
-          Ventas · Gastos · Índice 60 · Participación
-        </p>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[14px] font-bold text-gray-900 dark:text-white">Resumen por Sucursal</h3>
+          <p className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-widest mt-0.5">
+            Ventas · Gastos · Índice 60 · Participación
+          </p>
+        </div>
+        {hayIntercompania && (
+          <button
+            onClick={() => setSinIntercompania(v => !v)}
+            title={descontando
+              ? 'Mostrando el gasto sin lo que cada local le compró a Producción. Clic para ver el costo de mercadería completo.'
+              : 'Mostrando el costo de mercadería completo de cada local. Clic para descontar lo que le compró a Producción.'}
+            aria-pressed={descontando}
+            className={`flex-shrink-0 text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded-lg border transition-colors ${
+              descontando
+                ? 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-900'
+                : 'bg-transparent text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-700 hover:text-gray-600 dark:hover:text-gray-300'
+            }`}
+          >
+            {descontando ? 'Sin compras internas' : 'Gasto completo'}
+          </button>
+        )}
       </div>
 
       {/* overflow-x-auto para scroll horizontal en mobile */}
@@ -74,7 +117,8 @@ export default function ResumenSucursales({
           </thead>
           <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
             {distribucion.map((suc) => {
-              const gastos = gastosPorSucursal[suc.nombre]?.gastos ?? 0;
+              const gastos = gastoDe(suc.nombre);
+              const descontado = intercompaniaDe(suc.nombre);
               const esReferencial = referenciales.has(suc.nombre);
               // Sin Índice 60 para las referenciales: su gasto y su venta no
               // se corresponden (el gasto produce lo que vendió el local, no
@@ -94,10 +138,16 @@ export default function ResumenSucursales({
                   </td>
                   <td className="py-2.5 text-right font-medium hidden sm:table-cell">
                     {gastos > 0 ? (
-                      <span className={esReferencial ? 'text-gray-400 dark:text-gray-500' : 'text-red-500 dark:text-red-400'}>
+                      <span
+                        className={esReferencial ? 'text-gray-400 dark:text-gray-500' : 'text-red-500 dark:text-red-400'}
+                        title={descontado > 0 ? `Sin ${formatCLPInt(descontado)} de compras a Producción` : undefined}
+                      >
                         {formatCLPInt(gastos)}
                         {esReferencial && (
                           <span className="ml-1 text-[9px] uppercase tracking-wider">ref.</span>
+                        )}
+                        {descontado > 0 && (
+                          <span className="ml-1 text-[9px] uppercase tracking-wider text-gray-400 dark:text-gray-500">neto</span>
                         )}
                       </span>
                     ) : '—'}
@@ -125,19 +175,24 @@ export default function ResumenSucursales({
               );
             })}
 
-            {soloGastos.map(({ nombre, gastos, esReferencial }) => (
+            {/* Filas sin venta propia. Todas son referenciales por definición:
+                si una unidad no le vende a nadie de afuera, lo que gasta ya lo
+                absorbió el local que le compró. Por eso van todas en gris con
+                "ref.", igual que Producción — antes Distribuidora se pintaba en
+                rojo y parecía un gasto del grupo que sí sumaba. */}
+            {soloGastos.map(({ nombre, gastos }) => (
               <tr key={nombre} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                 <td className="py-2.5">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-dashed border-gray-300 dark:border-gray-600" />
                     <span className="font-semibold text-gray-800 dark:text-gray-200">{nombre}</span>
                     <span className="text-[9px] uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                      {esReferencial ? 'ref.' : 'solo gastos'}
+                      ref.
                     </span>
                   </div>
                 </td>
                 <td className="py-2.5 text-right text-gray-400 dark:text-gray-500">—</td>
-                <td className={`py-2.5 text-right font-medium hidden sm:table-cell ${esReferencial ? 'text-gray-400 dark:text-gray-500' : 'text-red-500 dark:text-red-400'}`}>
+                <td className="py-2.5 text-right font-medium hidden sm:table-cell text-gray-400 dark:text-gray-500">
                   {formatCLPInt(gastos)}
                 </td>
                 <td className="py-2.5 text-right text-gray-400 dark:text-gray-500 hidden md:table-cell">—</td>

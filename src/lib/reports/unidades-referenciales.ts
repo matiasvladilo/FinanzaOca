@@ -20,3 +20,23 @@ export const UNIDADES_GASTO_REFERENCIAL = ['Producción'] as const;
 export function esGastoReferencial(nombre: string): boolean {
   return (UNIDADES_GASTO_REFERENCIAL as readonly string[]).includes(nombre);
 }
+
+/**
+ * Proveedores de las Facturas de un local que en realidad son otra unidad del
+ * grupo: lo que el local les paga no sale del grupo, solo cambia de bolsillo.
+ *
+ * El nombre llega ya unificado por `normalizeProveedorName`
+ * (src/lib/data/parsers.ts), que colapsa "PANADERIA", "Panadería" y
+ * "panaderia y pasteleria" en una sola clave — por eso acá alcanza con
+ * comparar por igualdad y no hace falta volver a normalizar.
+ *
+ * "Distribuidora Oca" NO está en esta lista a propósito: ella le traspasa a
+ * los locales mercadería que compró a terceros al mismo precio, así que lo que
+ * el local paga SÍ representa plata que salió del grupo. Producción, en
+ * cambio, transforma insumos que ya se contaron cuando los compró.
+ */
+export const PROVEEDORES_INTERCOMPANIA = ['Panadería y Pastelería'] as const;
+
+export function esCompraInterna(proveedor: string): boolean {
+  return (PROVEEDORES_INTERCOMPANIA as readonly string[]).includes(proveedor);
+}

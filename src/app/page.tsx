@@ -20,6 +20,7 @@ import type { CierreCajaResponse, VentasResponse } from '@/types/api';
 import { toast } from '@/components/ui/Toast';
 import { PeriodSelect } from '@/components/ui/PeriodSelect';
 import { getSucursalColor, getSucursalConfig, sortSucursales } from '@/config/sucursales';
+import { esCompraInterna } from '@/lib/reports/unidades-referenciales';
 import { hoyISOChile, esMesActualChile, esMesFuturoChile } from '@/lib/date-utils';
 
 const MESES_SHORT = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -266,6 +267,12 @@ export default function DashboardPage() {
 
     const registrosDiarios = vData?.registrosDiariosGastos ?? [];
     const gastosPorSucursal: Record<string, { gastos: number }> = {};
+    // Cuánto de ese gasto fue comprarle pan a Producción. Alimenta el toggle
+    // "Sin compras internas" del Resumen por Sucursal: esa plata no sale del
+    // grupo, así que poder descontarla muestra el Índice 60 limpio de cada
+    // local. Se calcula siempre, pero solo esa tarjeta lo usa — los KPI, el
+    // gráfico y el resto del dashboard siguen con el gasto completo.
+    const intercompaniaPorSucursal: Record<string, number> = {};
     if (mesFiltro && registrosDiarios.length > 0) {
       // registrosDiariosGastos viene sin filtrar del server — cortar "hasta
       // hoy" para que este desglose por sucursal sume lo mismo que
@@ -277,10 +284,20 @@ export default function DashboardPage() {
         if (modoEfectivo === 'hastaHoy' && r.fecha > hoyISO) continue;
         if (!gastosPorSucursal[r.sucursal]) gastosPorSucursal[r.sucursal] = { gastos: 0 };
         gastosPorSucursal[r.sucursal].gastos += r.monto;
+        if (esCompraInterna(r.proveedor)) {
+          intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
+        }
       }
     } else {
       for (const [suc, d] of Object.entries(porSucursalActivo)) {
         gastosPorSucursal[suc] = { gastos: d.gastos };
+      }
+      // Sin mes elegido, porSucursalActivo viene pre-agregado y no trae
+      // proveedor; las compras internas se recorren aparte sobre las filas
+      // crudas, que sí lo traen.
+      for (const r of registrosDiarios) {
+        if (!r.fecha || !esCompraInterna(r.proveedor)) continue;
+        intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
       }
     }
 
@@ -384,6 +401,7 @@ export default function DashboardPage() {
       topSucursal: distribucion[0] ?? null,
       medioPago: medioPagoMontos,
       gastosPorSucursal,
+      intercompaniaPorSucursal,
     };
   }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes]);
 
@@ -413,6 +431,9 @@ export default function DashboardPage() {
       ef += r.efectivo ?? 0; tar += r.tarjeta ?? 0; tr += r.transf ?? 0;
     }
     const gastosPorSucursal: Record<string, { gastos: number }> = {};
+    // Ver el comentario equivalente en `computed`: alimenta el toggle "Sin
+    // compras internas" del Resumen por Sucursal y nada más.
+    const intercompaniaPorSucursal: Record<string, number> = {};
     let totalGastos = 0;
     for (const r of gastosDias) {
       if (!r.fecha) continue;
@@ -420,6 +441,9 @@ export default function DashboardPage() {
       if (fechaHasta && r.fecha > fechaHasta) continue;
       if (filtroActivo && !sucursales.includes(r.sucursal)) continue;
       totalGastos += r.monto;
+      if (r.sucursal && esCompraInterna(r.proveedor)) {
+        intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
+      }
       if (r.sucursal) {
         if (!gastosPorSucursal[r.sucursal]) gastosPorSucursal[r.sucursal] = { gastos: 0 };
         gastosPorSucursal[r.sucursal].gastos += r.monto;
@@ -447,6 +471,7 @@ export default function DashboardPage() {
       }));
     return {
       totalVentas, totalGastos, margen, distribucion, gastosPorSucursal,
+      intercompaniaPorSucursal,
       realChartData: computed?.realChartData ?? [],
       topSucursal: distribucion[0] ?? null,
       medioPago: { efectivo: ef, tarjeta: tar, transf: tr },
@@ -923,6 +948,7 @@ export default function DashboardPage() {
               totalVentas={activeData?.totalVentas ?? 0}
               loading={loading}
               gastosReferenciales={['Producción']}
+              gastosIntercompania={activeData?.intercompaniaPorSucursal ?? {}}
             />
           </div>
           <div className="lg:col-span-1">

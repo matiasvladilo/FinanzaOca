@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test } from 'vitest';
 
 import ResumenSucursales from './ResumenSucursales';
@@ -114,5 +115,107 @@ describe('ResumenSucursales', () => {
     );
     const filaProduccion = screen.getByText('Producción').closest('tr')!;
     expect(within(filaProduccion).getByText('ref.')).toBeInTheDocument();
+  });
+});
+
+describe('ResumenSucursales — toggle de compras internas', () => {
+  const intercompania = { 'La Reina': 300_000 };
+
+  test('sin gastosIntercompania no aparece el botón y nada se descuenta', () => {
+    render(
+      <ResumenSucursales
+        distribucion={distribucion}
+        gastosPorSucursal={gastosPorSucursal}
+        totalVentas={1_500_000}
+        loading={false}
+        gastosReferenciales={['Producción']}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /compras internas|gasto completo/i })).not.toBeInTheDocument();
+    const filaLaReina = screen.getByText('La Reina').closest('tr')!;
+    expect(within(filaLaReina).getByText('$400.000')).toBeInTheDocument();
+  });
+
+  test('por defecto descuenta la compra interna del gasto y del Índice 60', () => {
+    render(
+      <ResumenSucursales
+        distribucion={distribucion}
+        gastosPorSucursal={gastosPorSucursal}
+        totalVentas={1_500_000}
+        loading={false}
+        gastosReferenciales={['Producción']}
+        gastosIntercompania={intercompania}
+      />,
+    );
+    const filaLaReina = screen.getByText('La Reina').closest('tr')!;
+    // 400.000 - 300.000 de pan comprado a Producción
+    expect(within(filaLaReina).getByText('$100.000')).toBeInTheDocument();
+    expect(within(filaLaReina).getByText('neto')).toBeInTheDocument();
+    // Índice 60: 100.000 / 1.000.000, no 400.000 / 1.000.000
+    expect(within(filaLaReina).getByText('10.0%')).toBeInTheDocument();
+    // El pie también baja
+    const pie = screen.getByText('Total').closest('tr')!;
+    expect(within(pie).getByText('$100.000')).toBeInTheDocument();
+  });
+
+  test('el botón vuelve a la vista con el gasto de mercadería completo', async () => {
+    const user = userEvent.setup();
+    render(
+      <ResumenSucursales
+        distribucion={distribucion}
+        gastosPorSucursal={gastosPorSucursal}
+        totalVentas={1_500_000}
+        loading={false}
+        gastosReferenciales={['Producción']}
+        gastosIntercompania={intercompania}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /sin compras internas/i }));
+
+    const filaLaReina = screen.getByText('La Reina').closest('tr')!;
+    expect(within(filaLaReina).getByText('$400.000')).toBeInTheDocument();
+    expect(within(filaLaReina).queryByText('neto')).not.toBeInTheDocument();
+    expect(within(filaLaReina).getByText('40.0%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /gasto completo/i })).toBeInTheDocument();
+  });
+
+  test('el descuento no toca a Distribuidora ni a las unidades referenciales', () => {
+    render(
+      <ResumenSucursales
+        distribucion={distribucion}
+        gastosPorSucursal={{ ...gastosPorSucursal, Distribuidora: { gastos: 700_000 } }}
+        totalVentas={1_500_000}
+        loading={false}
+        gastosReferenciales={['Producción']}
+        gastosIntercompania={intercompania}
+      />,
+    );
+    const filaDistri = screen.getByText('Distribuidora').closest('tr')!;
+    expect(within(filaDistri).getByText('$700.000')).toBeInTheDocument();
+    const filaProduccion = screen.getByText('Producción').closest('tr')!;
+    expect(within(filaProduccion).getByText('$900.000')).toBeInTheDocument();
+  });
+});
+
+describe('ResumenSucursales — filas sin venta propia', () => {
+  test('Distribuidora se muestra en gris con "ref.", igual que Producción', () => {
+    render(
+      <ResumenSucursales
+        distribucion={[{ nombre: 'La Reina', valor: 1_000_000, porcentaje: 100, color: '#3B82F6' }]}
+        gastosPorSucursal={{ 'La Reina': { gastos: 400_000 }, Distribuidora: { gastos: 700_000 } }}
+        totalVentas={1_000_000}
+        loading={false}
+        gastosReferenciales={['Producción']}
+      />,
+    );
+    const filaDistri = screen.getByText('Distribuidora').closest('tr')!;
+    expect(within(filaDistri).getByText('ref.')).toBeInTheDocument();
+    expect(within(filaDistri).queryByText('solo gastos')).not.toBeInTheDocument();
+    // En gris, no en rojo: su gasto no suma al grupo
+    const celdaGasto = filaDistri.querySelectorAll('td')[2] as HTMLElement;
+    expect(celdaGasto.className).toMatch(/text-gray-400/);
+    // Y sigue fuera del total del pie
+    const pie = screen.getByText('Total').closest('tr')!;
+    expect(within(pie).getByText('$400.000')).toBeInTheDocument();
   });
 });
