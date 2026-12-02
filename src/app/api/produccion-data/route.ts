@@ -717,12 +717,20 @@ export async function GET(req: NextRequest) {
     // Ventas ConectOca: orders.total como base confiable, menos la parte de
     // Distribuidora (bebidas y el resto de sus subcategorías, calculada por ítems)
     const totalOrdersSum  = orders.reduce((s, o) => s + Number(o.total ?? 0), 0);
+    // Lo que la rama DISTRIBUIDORA vendió por ConectOca en el período. Se
+    // resta de las ventas de Producción porque es reselling de Distribuidora,
+    // no producción propia — y además se devuelve como `ventasDistribuidora`
+    // para poder mostrarla como número referencial en el dashboard: también
+    // es venta intercompañía (el local la anota como compra a "Distribuidora
+    // Oca"), así que se ve pero no suma, igual que la venta interna de
+    // Producción.
     const bebidasItems    = items.reduce((s, item) => {
       const productId = String(item.product_id ?? '');
       const categoria = productCategoryMap[productId] ?? 'Sin área';
       if (!categoriasExcluidas.has(categoria)) return s;
       return s + Number(item.quantity ?? 0) * Number(item.price ?? 0);
     }, 0);
+    const ventasDistribuidora = bebidasItems;
     // Venta intercompañía: lo que Producción le vende a las sucursales por
     // ConectOca, ya neto de la rama Distribuidora (ver esCategoriaDistribuidora).
     const ventasInternasRaw = totalOrdersSum - bebidasItems;
@@ -880,7 +888,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      kpi: { totalVentas, ventasInternas, volumenProducido, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
+      kpi: { totalVentas, ventasInternas, volumenProducido, ventasDistribuidora, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
       ventasPorMes,
       ventasExternasPorMes,
       gastosPorMes,

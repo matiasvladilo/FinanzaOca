@@ -34,11 +34,19 @@ interface ResumenSucursalesProps {
    * Si no se pasa, el toggle no aparece y la tarjeta se comporta como antes.
    */
   gastosIntercompania?: Record<string, number>;
+  /**
+   * Venta intercompañía de las unidades que no le venden a nadie de afuera
+   * (hoy: Distribuidora, que le traspasa mercadería a los locales por
+   * ConectOca). Se muestra en gris con "ref." para que la fila no quede en
+   * blanco, pero NO entra en el total de ventas del pie: el local ya registra
+   * esa misma plata cuando revende al público.
+   */
+  ventasReferenciales?: Record<string, number>;
 }
 
 export default function ResumenSucursales({
   distribucion, gastosPorSucursal, totalVentas, loading, gastosReferenciales = [],
-  gastosIntercompania,
+  gastosIntercompania, ventasReferenciales = {},
 }: ResumenSucursalesProps) {
   // Por defecto se descuentan las compras internas: esa plata no sale del
   // grupo, así que el Índice 60 "limpio" de cada local es el que la excluye.
@@ -72,7 +80,11 @@ export default function ResumenSucursales({
   const soloGastos = Object.entries(gastosPorSucursal)
     .filter(([nombre, v]) => !conVentas.has(nombre) && v.gastos > 0)
     .sort(([, a], [, b]) => b.gastos - a.gastos)
-    .map(([nombre, v]) => ({ nombre, gastos: v.gastos }));
+    .map(([nombre, v]) => ({
+      nombre,
+      gastos: v.gastos,
+      ventaReferencial: ventasReferenciales[nombre] ?? 0,
+    }));
 
   const hayFilas = distribucion.length > 0 || soloGastos.length > 0;
 
@@ -180,7 +192,7 @@ export default function ResumenSucursales({
                 absorbió el local que le compró. Por eso van todas en gris con
                 "ref.", igual que Producción — antes Distribuidora se pintaba en
                 rojo y parecía un gasto del grupo que sí sumaba. */}
-            {soloGastos.map(({ nombre, gastos }) => (
+            {soloGastos.map(({ nombre, gastos, ventaReferencial }) => (
               <tr key={nombre} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                 <td className="py-2.5">
                   <div className="flex items-center gap-2">
@@ -191,7 +203,19 @@ export default function ResumenSucursales({
                     </span>
                   </div>
                 </td>
-                <td className="py-2.5 text-right text-gray-400 dark:text-gray-500">—</td>
+                {/* Su venta también es intercompañía: se ve pero no suma al
+                    pie, porque el local ya la registra cuando revende. */}
+                <td
+                  className="py-2.5 text-right text-gray-400 dark:text-gray-500"
+                  title={ventaReferencial > 0 ? 'Venta interna a los locales: no suma al total del grupo' : undefined}
+                >
+                  {ventaReferencial > 0 ? (
+                    <>
+                      {formatCLPInt(ventaReferencial)}
+                      <span className="ml-1 text-[9px] uppercase tracking-wider">ref.</span>
+                    </>
+                  ) : '—'}
+                </td>
                 <td className="py-2.5 text-right font-medium hidden sm:table-cell text-gray-400 dark:text-gray-500">
                   {formatCLPInt(gastos)}
                 </td>

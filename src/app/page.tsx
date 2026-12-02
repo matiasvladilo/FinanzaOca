@@ -39,7 +39,17 @@ function mesLabel(key: string) {
 }
 
 const defaultFilters: DashboardFilters = { fechaInicio: '', fechaFin: '', sucursales: [], vista: 'overview' };
-type ProductionSummary = { ventas: number; gastosHastaHoy: number; gastosFinDeMes: number };
+type ProductionSummary = {
+  ventas: number;
+  gastosHastaHoy: number;
+  gastosFinDeMes: number;
+  /**
+   * Venta de la rama Distribuidora por ConectOca. Viene de /api/produccion-data
+   * porque sus pedidos se cargan bajo el mismo business_id que Producción. Es
+   * intercompañía: solo se muestra como referencia, nunca suma.
+   */
+  ventasDistribuidora: number;
+};
 
 function ssGet(key: string, fallback: string): string {
   try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -193,6 +203,7 @@ export default function DashboardPage() {
           ventas: d.kpi?.totalVentas ?? 0,
           gastosHastaHoy: d.kpi?.totalCostos ?? 0,
           gastosFinDeMes: d.finDeMes?.kpi?.totalCostos ?? (d.kpi?.totalCostos ?? 0),
+          ventasDistribuidora: d.kpi?.ventasDistribuidora ?? 0,
         });
       })
       .catch(() => {
@@ -949,6 +960,7 @@ export default function DashboardPage() {
               loading={loading}
               gastosReferenciales={['Producción']}
               gastosIntercompania={activeData?.intercompaniaPorSucursal ?? {}}
+              ventasReferenciales={{ Distribuidora: produccionSummary?.ventasDistribuidora ?? 0 }}
             />
           </div>
           <div className="lg:col-span-1">

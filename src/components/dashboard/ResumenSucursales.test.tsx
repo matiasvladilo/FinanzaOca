@@ -219,3 +219,35 @@ describe('ResumenSucursales — filas sin venta propia', () => {
     expect(within(pie).getByText('$400.000')).toBeInTheDocument();
   });
 });
+
+describe('ResumenSucursales — venta referencial', () => {
+  const base = {
+    distribucion: [{ nombre: 'La Reina', valor: 1_000_000, porcentaje: 100, color: '#3B82F6' }],
+    gastosPorSucursal: { 'La Reina': { gastos: 400_000 }, Distribuidora: { gastos: 700_000 } },
+    totalVentas: 1_000_000,
+    loading: false,
+  };
+
+  test('Distribuidora muestra su venta interna en gris con "ref."', () => {
+    render(<ResumenSucursales {...base} ventasReferenciales={{ Distribuidora: 2_500_000 }} />);
+    const fila = screen.getByText('Distribuidora').closest('tr')!;
+    const celdaVentas = fila.querySelectorAll('td')[1] as HTMLElement;
+    expect(within(celdaVentas).getByText('$2.500.000')).toBeInTheDocument();
+    expect(celdaVentas.className).toMatch(/text-gray-400/);
+  });
+
+  test('la venta referencial no suma al total de ventas del pie', () => {
+    render(<ResumenSucursales {...base} ventasReferenciales={{ Distribuidora: 2_500_000 }} />);
+    const pie = screen.getByText('Total').closest('tr')!;
+    // El total es el que recibe por prop (solo venta real), no 1.000.000 + 2.500.000
+    expect(within(pie).getByText('$1.000.000')).toBeInTheDocument();
+    expect(within(pie).queryByText('$3.500.000')).not.toBeInTheDocument();
+  });
+
+  test('sin venta referencial la celda sigue mostrando un guión', () => {
+    render(<ResumenSucursales {...base} />);
+    const fila = screen.getByText('Distribuidora').closest('tr')!;
+    const celdaVentas = fila.querySelectorAll('td')[1] as HTMLElement;
+    expect(celdaVentas.textContent).toBe('—');
+  });
+});
