@@ -493,7 +493,10 @@ function ProduccionContenido() {
         <div className="rounded-2xl border p-5"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <h2 className="text-[14px] font-semibold mb-4" style={{ color: 'var(--text)' }}>
-            Ventas por área de producción
+            {/* "Volumen", no "ventas": porArea.ingresos sale de los ítems de
+                ConectOca, o sea incluye la venta intercompañía a las
+                sucursales. Mismo criterio que el gráfico mensual. */}
+            Volumen por área de producción
           </h2>
           {loading
             ? <div className="h-44 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />

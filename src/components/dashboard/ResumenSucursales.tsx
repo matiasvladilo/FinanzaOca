@@ -41,10 +41,13 @@ export default function ResumenSucursales({
   const totalGastos = Object.entries(gastosPorSucursal)
     .filter(([nombre]) => conVentas.has(nombre) && !referenciales.has(nombre))
     .reduce((s, [, v]) => s + v.gastos, 0);
+  // Una unidad referencial sin ventas en el período (ej. un mes sin pan
+  // externo) cae acá igual, pero se sigue pintando como referencial: su gasto
+  // no suma al pie y no es una fila "solo gastos" como Distribuidora.
   const soloGastos = Object.entries(gastosPorSucursal)
     .filter(([nombre, v]) => !conVentas.has(nombre) && v.gastos > 0)
     .sort(([, a], [, b]) => b.gastos - a.gastos)
-    .map(([nombre, v]) => ({ nombre, gastos: v.gastos }));
+    .map(([nombre, v]) => ({ nombre, gastos: v.gastos, esReferencial: referenciales.has(nombre) }));
 
   const hayFilas = distribucion.length > 0 || soloGastos.length > 0;
 
@@ -106,35 +109,35 @@ export default function ResumenSucursales({
                       </span>
                     ) : '—'}
                   </td>
+                  {/* El % de participación SÍ se muestra en las referenciales:
+                      su venta externa entra en el total del pie, así que el
+                      porcentaje tiene significado y esconderlo rompería que la
+                      columna sume 100%. Lo que no aplica es el Índice 60. */}
                   <td className="py-2.5 text-right">
-                    {esReferencial ? (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
-                    ) : (
-                      <span className="inline-flex items-center justify-end gap-1.5">
-                        <div className="h-1.5 rounded-full bg-blue-100 dark:bg-blue-950 w-12 lg:w-16 overflow-hidden">
-                          <div className="h-full rounded-full bg-blue-500" style={{ width: suc.porcentaje + '%' }} />
-                        </div>
-                        <span className="text-gray-500 dark:text-gray-400 w-7 text-right">{suc.porcentaje}%</span>
-                      </span>
-                    )}
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <div className="h-1.5 rounded-full bg-blue-100 dark:bg-blue-950 w-12 lg:w-16 overflow-hidden">
+                        <div className="h-full rounded-full bg-blue-500" style={{ width: suc.porcentaje + '%' }} />
+                      </div>
+                      <span className="text-gray-500 dark:text-gray-400 w-7 text-right">{suc.porcentaje}%</span>
+                    </span>
                   </td>
                 </tr>
               );
             })}
 
-            {soloGastos.map(({ nombre, gastos }) => (
+            {soloGastos.map(({ nombre, gastos, esReferencial }) => (
               <tr key={nombre} className="hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                 <td className="py-2.5">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-dashed border-gray-300 dark:border-gray-600" />
                     <span className="font-semibold text-gray-800 dark:text-gray-200">{nombre}</span>
                     <span className="text-[9px] uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                      solo gastos
+                      {esReferencial ? 'ref.' : 'solo gastos'}
                     </span>
                   </div>
                 </td>
                 <td className="py-2.5 text-right text-gray-400 dark:text-gray-500">—</td>
-                <td className="py-2.5 text-right text-red-500 dark:text-red-400 font-medium hidden sm:table-cell">
+                <td className={`py-2.5 text-right font-medium hidden sm:table-cell ${esReferencial ? 'text-gray-400 dark:text-gray-500' : 'text-red-500 dark:text-red-400'}`}>
                   {formatCLPInt(gastos)}
                 </td>
                 <td className="py-2.5 text-right text-gray-400 dark:text-gray-500 hidden md:table-cell">—</td>
