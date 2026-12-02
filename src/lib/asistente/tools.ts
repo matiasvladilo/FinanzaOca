@@ -91,7 +91,7 @@ export const ASISTENTE_TOOLS: Tool[] = [
   },
   {
     name: 'obtener_produccion',
-    description: 'Totales de Producción (el área de ConectOca, no una de las 4 sucursales) en un período: ventas, gastos/costos, pedidos, deuda pendiente y top productos. Usar para preguntas de "cuánto vendió/gastó Producción" — es la fuente directa; no confundir con obtener_distribuidora (compras a proveedores externos) ni con buscar_producto_venta (un producto puntual).',
+    description: 'Totales de Producción (el área de ConectOca, no una de las 4 sucursales) en un período: ventas, gastos/costos, pedidos, deuda pendiente y top productos. Usar para preguntas de "cuánto vendió/gastó Producción" — es la fuente directa; no confundir con obtener_distribuidora (compras a proveedores externos) ni con buscar_producto_venta (un producto puntual). OJO con los tres campos de venta: "totalVentas" es la venta REAL de Producción y vale lo mismo que "panExterno" (pan a clientes externos) — es el número que hay que dar si preguntan cuánto vendió Producción. "ventasConectOca" es lo que Producción le vende a las propias sucursales: NO es venta del grupo, cada sucursal ya la registra como costo propio, así que sumarla la duplicaría; mencionala solo como volumen producido o venta interna si viene al caso. Su "gastos" tampoco suma al gasto del grupo: es referencial, ya contado en las Facturas del local.',
     input_schema: {
       type: 'object',
       properties: {

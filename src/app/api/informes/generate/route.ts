@@ -510,7 +510,12 @@ export async function GET(req: NextRequest) {
     const current  = calcMetrics(registrosDiarios, registrosDiariosGastos, currDesde, currHasta, sucursal, allProveedores);
     const previous = calcMetrics(registrosDiarios, registrosDiariosGastos, prevDesde, prevHasta, sucursal, allProveedores);
 
-    // Inyectar "Producción" como local virtual (solo cuando no hay filtro de sucursal)
+    // Inyectar "Producción" como local virtual (solo cuando no hay filtro de
+    // sucursal). Su VENTA suma — es la externa, plata que entró de afuera.
+    // Su GASTO no: lo que produce ya lo pagó el local al comprárselo
+    // (proveedor "Panadería y Pastelería" en sus Facturas), así que sumarlo
+    // contaría el mismo costo dos veces. Se muestra en porSucursal como
+    // referencia, igual que en el dashboard.
     if (!sucursal) {
       if (produccionCurr.totalVentas > 0 || produccionCurr.gastos > 0) {
         const margenProd = produccionCurr.totalVentas - produccionCurr.gastos;
@@ -521,7 +526,6 @@ export async function GET(req: NextRequest) {
           transacciones: produccionCurr.totalPedidos,
         };
         current.ventas   += produccionCurr.totalVentas;
-        current.gastos   += produccionCurr.gastos;
         current.margen    = current.ventas - current.gastos;
         current.margenPct = current.ventas > 0 ? (current.margen / current.ventas) * 100 : 0;
       }
@@ -533,7 +537,6 @@ export async function GET(req: NextRequest) {
           transacciones: produccionPrev.totalPedidos,
         };
         previous.ventas   += produccionPrev.totalVentas;
-        previous.gastos   += produccionPrev.gastos;
         previous.margen    = previous.ventas - previous.gastos;
         previous.margenPct = previous.ventas > 0 ? (previous.margen / previous.ventas) * 100 : 0;
       }

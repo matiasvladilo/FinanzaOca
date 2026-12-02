@@ -995,7 +995,10 @@ export async function fetchProduccionForReport(fechaDesde: string, fechaHasta: s
       .sort((a, b) => b.unidades - a.unidades)
       .slice(0, 10);
 
-    return { topProductos, totalPedidos, ventasConectOca, panExterno, totalVentas: ventasConectOca + panExterno, gastos: totalGastos, deudaPendiente };
+    // totalVentas = solo la venta externa, mismo criterio que el dashboard: la
+    // venta a las sucursales por ConectOca ya está contada como costo de cada
+    // una. ventasConectOca se sigue devolviendo aparte, como volumen.
+    return { topProductos, totalPedidos, ventasConectOca, panExterno, totalVentas: panExterno, gastos: totalGastos, deudaPendiente };
   } catch (err) {
     console.error('[produccion-data] fetchProduccionForReport:', err);
     return empty;
