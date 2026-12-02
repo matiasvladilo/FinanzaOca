@@ -9,6 +9,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
+import { esGastoReferencial } from '@/lib/reports/unidades-referenciales';
 
 // Forzar runtime Node (no Edge) y más tiempo: la llamada a Anthropic puede
 // tardar más que el default de una Edge Function.
@@ -157,9 +158,21 @@ export async function POST(req: NextRequest) {
         const deltaV = prev && prev.ventas > 0
           ? `${((d.ventas - prev.ventas) / prev.ventas * 100).toFixed(1)}%`
           : 's/d';
+        const shareVentas = current.ventas > 0 ? (d.ventas / current.ventas * 100).toFixed(1) : '0.0';
+        // Unidades referenciales (Producción): su gasto son insumos de todo lo
+        // producido, mientras la venta que se informa es sólo la externa. El
+        // ratio daría ~2.186% y el modelo lo leería como una alarma; se le
+        // entrega el dato marcado y sin margen ni índice.
+        if (esGastoReferencial(nombre)) {
+          return `  - ${nombre} (UNIDAD INTERCOMPAÑÍA — dato referencial, NO es una alarma):`
+               + ` venta externa ${formatCLP(d.ventas)} (${shareVentas}% del total, ${deltaV} vs período anterior)`
+               + `, gasto de insumos ${formatCLP(d.gastos)}. Ese gasto NO suma al gasto del grupo`
+               + ` (los locales ya lo pagan al comprarle el pan) y corresponde a todo el volumen`
+               + ` producido, no a la venta externa: margen e índice 60 NO aplican, no los calcules`
+               + ` ni comentes su rentabilidad negativa.`;
+        }
         const margenPct = d.ventas > 0 ? (d.margen / d.ventas * 100).toFixed(1) : '0.0';
         const indice60  = d.ventas > 0 ? (d.gastos / d.ventas * 100).toFixed(1) : '0.0';
-        const shareVentas = current.ventas > 0 ? (d.ventas / current.ventas * 100).toFixed(1) : '0.0';
         return `  - ${nombre}: ventas ${formatCLP(d.ventas)} (${shareVentas}% del total, ${deltaV} vs período anterior)`
              + `, gastos ${formatCLP(d.gastos)}, margen ${formatCLP(d.margen)} (${margenPct}%), índice 60: ${indice60}%`
              + (prev ? ` | anterior: ventas ${formatCLP(prev.ventas)}` : '');
