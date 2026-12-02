@@ -11,7 +11,13 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseClient: vi.fn() }));
 vi.mock('@/lib/supabase-controlpan', () => ({ getControlPanClient: vi.fn() }));
 vi.mock('@/lib/auth-api', () => ({ requireAuth: vi.fn() }));
 
-import { calcularVentasExternasPorMes, calcularVentasPorMes, fetchControlPan } from './route';
+import {
+  calcularKpiVentas,
+  calcularRentabilidad,
+  calcularVentasExternasPorMes,
+  calcularVentasPorMes,
+  fetchControlPan,
+} from './route';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 
 // Simula el query builder de Supabase: thenable en cada paso de la cadena,
@@ -139,6 +145,55 @@ describe('fetchControlPan', () => {
     const resultado = await fetchControlPan(new Date(2025, 10, 1), new Date(2026, 9, 31));
 
     expect(resultado?.kpi.totalPagado).toBe(1500 * 100);
+  });
+});
+
+describe('calcularKpiVentas', () => {
+  // Valores de control reales de Noviembre 2026 verificados en el navegador.
+  const VENTAS_INTERNAS = 17_747_075;
+  const PAN_EXTERNO = 516_680;
+
+  test('totalVentas es solo la venta externa, nunca incluye la intercompañía', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.totalVentas).toBe(PAN_EXTERNO);
+  });
+
+  test('volumenProducido es la suma de la venta interna y la externa', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.volumenProducido).toBe(VENTAS_INTERNAS + PAN_EXTERNO);
+  });
+
+  test('ventasInternas se devuelve tal cual, sin mezclarse con los otros dos campos', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.ventasInternas).toBe(VENTAS_INTERNAS);
+    // Los tres son distintos entre sí: si alguien intercambia dos campos en la
+    // respuesta del handler, al menos uno de estos asserts cae.
+    expect(kpi.ventasInternas).not.toBe(kpi.totalVentas);
+    expect(kpi.volumenProducido).not.toBe(kpi.totalVentas);
+    expect(kpi.volumenProducido).not.toBe(kpi.ventasInternas);
+  });
+
+  test('sin pan externo la venta real del grupo es cero aunque se haya producido', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, 0);
+    expect(kpi.totalVentas).toBe(0);
+    expect(kpi.volumenProducido).toBe(VENTAS_INTERNAS);
+  });
+});
+
+describe('calcularRentabilidad', () => {
+  test('se calcula sobre el volumen producido, no sobre la venta externa', () => {
+    const { volumenProducido } = calcularKpiVentas(17_747_075, 516_680);
+    // Gasto real de Noviembre 2026; sobre el volumen da ~38%, sobre la venta
+    // externa daría un número absurdamente negativo.
+    expect(calcularRentabilidad(volumenProducido, 11_315_023, 0)).toBe(38);
+  });
+
+  test('la merma entra como costo', () => {
+    expect(calcularRentabilidad(1000, 400, 100)).toBe(50);
+  });
+
+  test('sin volumen producido la rentabilidad es cero, no NaN ni Infinity', () => {
+    expect(calcularRentabilidad(0, 11_315_023, 0)).toBe(0);
   });
 });
 

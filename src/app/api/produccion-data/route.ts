@@ -143,6 +143,37 @@ export function calcularVentasExternasPorMes(
     });
 }
 
+// ── KPI de ventas de Producción ──────────────────────────────────────────────
+// Separa los tres números que la página usa y que son fáciles de confundir
+// entre sí (los tres son `number` y tienen nombres parecidos):
+//   - totalVentas:      venta real del grupo = SOLO la externa. La venta a las
+//                       sucursales es intercompañía (el local ya la anota como
+//                       costo propio), así que sumarla la duplicaría.
+//   - ventasInternas:   lo que Producción le factura a las 4 sucursales.
+//   - volumenProducido: interno + externo. Base de TODOS los ratios internos de
+//                       /produccion. Nunca entra en un total consolidado.
+export function calcularKpiVentas(
+  ventasInternas: number,
+  panExterno: number,
+): { totalVentas: number; ventasInternas: number; volumenProducido: number } {
+  return {
+    totalVentas: panExterno,
+    ventasInternas,
+    volumenProducido: ventasInternas + panExterno,
+  };
+}
+
+// Rentabilidad de Producción: siempre sobre el volumen producido, nunca sobre
+// la venta externa (el costo de los insumos corresponde a todo lo producido).
+export function calcularRentabilidad(
+  volumenProducido: number,
+  totalCostos: number,
+  totalMerma: number,
+): number {
+  if (volumenProducido <= 0) return 0;
+  return Math.round(((volumenProducido - totalCostos - totalMerma) / volumenProducido) * 100);
+}
+
 // ── Rango de fechas ──────────────────────────────────────────────────────────
 function getDateRange(params: {
   mesDesde?: string; mesHasta?: string;
@@ -694,21 +725,13 @@ export async function GET(req: NextRequest) {
     }, 0);
     // Venta intercompañía: lo que Producción le vende a las sucursales por
     // ConectOca, ya neto de la rama Distribuidora (ver esCategoriaDistribuidora).
-    const ventasInternas  = totalOrdersSum - bebidasItems;
+    const ventasInternasRaw = totalOrdersSum - bebidasItems;
     const totalPedidos    = orders.length;
     // Pan externo: se usa deuda total generada (= lo vendido, independiente de cobro)
     const panExternoKpi   = controlPan?.kpi.totalDeudaGenerada ?? 0;
-    // Venta real del grupo = SOLO la externa. La venta a las sucursales no es
-    // plata que entre de afuera: el local ya la anota como costo propio
-    // (proveedor "Panadería y Pastelería"), así que sumarla acá la duplicaría.
-    const totalVentas      = panExternoKpi;
-    // Volumen producido: base de TODOS los ratios de la página de Producción
-    // (% de costos, % de merma, rentabilidad, participación por producto,
-    // ticket promedio). Nunca entra en un total consolidado.
-    const volumenProducido = ventasInternas + panExternoKpi;
-    const rentabilidad    = volumenProducido > 0
-      ? Math.round(((volumenProducido - totalCostos - totalMerma) / volumenProducido) * 100)
-      : 0;
+    const { totalVentas, ventasInternas, volumenProducido } =
+      calcularKpiVentas(ventasInternasRaw, panExternoKpi);
+    const rentabilidad    = calcularRentabilidad(volumenProducido, totalCostos, totalMerma);
 
     // ── Series por mes ───────────────────────────────────────────────────────
     // ventasPorMes = volumen producido, para el gráfico de la página de
@@ -839,9 +862,7 @@ export async function GET(req: NextRequest) {
 
     // ── Variante "mes completo" para el toggle Total/Hasta hoy ─────────────
     const totalCostosFinDeMes  = gastosFinDeMes.reduce((s, r) => s + r.monto, 0);
-    const rentabilidadFinDeMes = volumenProducido > 0
-      ? Math.round(((volumenProducido - totalCostosFinDeMes - totalMerma) / volumenProducido) * 100)
-      : 0;
+    const rentabilidadFinDeMes = calcularRentabilidad(volumenProducido, totalCostosFinDeMes, totalMerma);
     const gastosMesMapFinDeMes: Record<string, { mes: number; anio: number; monto: number }> = {};
     for (const r of gastosFinDeMes) {
       if (!r.mes || !r.anio) continue;
