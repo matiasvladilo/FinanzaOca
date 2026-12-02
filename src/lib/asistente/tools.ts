@@ -13,7 +13,7 @@ const FECHA_DESC = 'Formato YYYY-MM-DD.';
 export const ASISTENTE_TOOLS: Tool[] = [
   {
     name: 'obtener_informe_periodo',
-    description: 'KPIs completos de un período: ventas, gastos, margen, índice 60, desglose por sucursal, top proveedores y alertas automáticas. Es la herramienta principal para preguntas generales de un rango de fechas.',
+    description: 'KPIs completos de un período: ventas, gastos, margen, índice 60, desglose por sucursal, top proveedores y alertas automáticas. Es la herramienta principal para preguntas generales de un rango de fechas. OJO con el desglose "porSucursal": incluye una fila "Producción" cuyos gastos son REFERENCIALES — no están sumados en los campos "ventas"/"gastos"/"margen" del período, porque son insumos intercompañía que las sucursales ya pagan al comprarle el pan. Para el total del grupo usá siempre los campos "ventas" y "gastos" tal como vienen; NUNCA sumes las filas de porSucursal para recalcularlos, porque daría un gasto más alto que el real. Por el mismo motivo, el margen y el índice 60 de la fila Producción no tienen significado: no los calcules ni los comentes (su venta es solo la externa y su gasto es de todo lo producido).',
     input_schema: {
       type: 'object',
       properties: {
