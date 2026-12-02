@@ -8,6 +8,7 @@
 import { Resend } from 'resend';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
+import { esGastoReferencial } from '@/lib/reports/unidades-referenciales';
 
 // Forzar runtime Node (no Edge) y más tiempo de ejecución.
 export const runtime = 'nodejs';
@@ -325,9 +326,13 @@ function buildEmailHtml(d: ReportData): string {
       .map(([nombre, data], i) => {
         const prevSuc = previous.porSucursal[nombre];
         const delta = prevSuc && prevSuc.ventas > 0 ? pctDelta(data.ventas, prevSuc.ventas) : undefined;
-        const margenPct = data.ventas > 0 ? (data.margen / data.ventas) * 100 : 0;
-        const indice50Suc = data.ventas > 0 ? (data.gastos / data.ventas) * 100 : 0;
-        const indice50Color = indice50Suc <= 60 ? C.green : C.red;
+        // Unidades referenciales (Producción): su gasto produce lo que vendió el
+        // local, no lo que vendió afuera, así que gasto/venta no significa nada
+        // (daría ~2.186%). Van en `—`, igual que en ResumenSucursales.
+        const esRef = esGastoReferencial(nombre);
+        const margenPct = !esRef && data.ventas > 0 ? (data.margen / data.ventas) * 100 : null;
+        const indice50Suc = !esRef && data.ventas > 0 ? (data.gastos / data.ventas) * 100 : null;
+        const indice50Color = indice50Suc !== null && indice50Suc <= 60 ? C.green : C.red;
         return `
           <tr class="${i % 2 === 0 ? 'em-td-base' : 'em-td-alt'}" style="background:${i % 2 === 0 ? C.bg : C.surface}">
             <td class="em-text" style="${tdStyle}font-weight:600">${nombre}</td>
@@ -335,8 +340,8 @@ function buildEmailHtml(d: ReportData): string {
             <td style="${tdStyle}text-align:right;color:${C.amber}">${fmt(data.gastos)}</td>
             ${cortaAntesDeFinDeMes ? `<td class="em-text-sub" style="${tdStyle}text-align:right;color:${C.textSub}">${data.gastosMesCompleto != null ? fmt(data.gastosMesCompleto) : '—'}</td>` : ''}
             <td style="${tdStyle}text-align:right;color:${data.margen >= 0 ? C.green : C.red};font-weight:600">${fmt(data.margen)}</td>
-            <td class="em-text-sub" style="${tdStyle}text-align:right;font-size:11px;color:${C.textSub}">${margenPct.toFixed(1)}%</td>
-            <td style="${tdStyle}text-align:right;font-size:11px;font-weight:700;color:${indice50Color}">${indice50Suc.toFixed(1)}%</td>
+            <td class="em-text-sub" style="${tdStyle}text-align:right;font-size:11px;color:${C.textSub}">${margenPct !== null ? `${margenPct.toFixed(1)}%` : '—'}</td>
+            <td style="${tdStyle}text-align:right;font-size:11px;font-weight:700;color:${indice50Suc !== null ? indice50Color : C.textSub}">${indice50Suc !== null ? `${indice50Suc.toFixed(1)}%` : '—'}</td>
             <td style="${tdStyle}text-align:right">${deltaBadge(delta)}</td>
           </tr>`;
       }).join('');
@@ -473,7 +478,12 @@ function buildEmailHtml(d: ReportData): string {
       const s = current.porSucursal[nombre];
       const gf = gfMap[nombre] ?? 0;
       const rent = s.ventas - s.gastos - gf;
-      totV += s.ventas; totGV += s.gastos; totGF += gf;
+      // El gasto de las unidades referenciales (Producción) se sigue mostrando
+      // en su fila, pero no entra en el acumulado: `current.gastos` tampoco lo
+      // incluye, y si acá se sumara, la rentabilidad neta del grupo quedaría
+      // subestimada en todo el monto intercompañía.
+      totV += s.ventas; totGF += gf;
+      if (!esGastoReferencial(nombre)) totGV += s.gastos;
       return `
         <tr style="background:${i % 2 === 0 ? C.bg : C.surface}">
           <td style="${tdStyle}font-weight:600">${nombre}</td>
