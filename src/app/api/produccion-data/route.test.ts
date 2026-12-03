@@ -17,6 +17,7 @@ import {
   calcularVentasExternasPorMes,
   calcularVentasPorMes,
   fetchControlPan,
+  prorratearGastoProduccion,
 } from './route';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 
@@ -212,5 +213,52 @@ describe('calcularVentasExternasPorMes', () => {
 
   test('sin pan externo no hay ventas', () => {
     expect(calcularVentasExternasPorMes({})).toEqual([]);
+  });
+});
+
+describe('prorratearGastoProduccion', () => {
+  test('reparte el gasto en la misma proporción en que se repartió lo producido', () => {
+    // 10% de lo producido se vendió afuera → 10% del costo suma al grupo.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 100_000, 1_000_000);
+    expect(suma).toBe(100_000);
+    expect(referencial).toBe(900_000);
+  });
+
+  test('las dos partes siempre reconstruyen el gasto original', () => {
+    const { suma, referencial } = prorratearGastoProduccion(11_315_023, 516_680, 18_263_755);
+    expect(suma + referencial).toBeCloseTo(11_315_023, 6);
+    // Noviembre 2026: ~2,8% de la producción se vendió afuera
+    expect(Math.round(suma)).toBe(320_101);
+  });
+
+  test('sin venta externa no suma nada: todo el costo ya lo pagó el local', () => {
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 0, 1_000_000);
+    expect(suma).toBe(0);
+    expect(referencial).toBe(1_000_000);
+  });
+
+  test('si todo se vendió afuera, todo el costo suma', () => {
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 500_000, 500_000);
+    expect(suma).toBe(1_000_000);
+    expect(referencial).toBe(0);
+  });
+
+  test('sin volumen producido deja todo referencial en vez de inventar un reparto', () => {
+    // Período con facturas cargadas pero sin ventas: el criterio conservador
+    // es no sumar nada al total del grupo.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 0, 0);
+    expect(suma).toBe(0);
+    expect(referencial).toBe(1_000_000);
+  });
+
+  test('sin gasto no hay nada que repartir', () => {
+    expect(prorratearGastoProduccion(0, 500_000, 1_000_000)).toEqual({ suma: 0, referencial: 0 });
+  });
+
+  test('una venta externa mayor al volumen no puede hacer que suma supere el gasto', () => {
+    // Dato inconsistente (pan externo cargado sin su produccion): se acota a 1.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 900_000, 500_000);
+    expect(suma).toBe(1_000_000);
+    expect(referencial).toBe(0);
   });
 });

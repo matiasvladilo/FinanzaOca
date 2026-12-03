@@ -163,6 +163,37 @@ export function calcularKpiVentas(
   };
 }
 
+/**
+ * Parte el gasto de Producción en la porción que SUMA al gasto del grupo y la
+ * que queda como referencia.
+ *
+ * Los insumos de Producción corresponden a TODO lo que horneó, y eso se fue
+ * por dos canales: a las sucursales (venta intercompañía) y a clientes
+ * externos. La parte que fue a las sucursales ya está contada — cada local la
+ * anotó como "Panadería y Pastelería" en sus Facturas —, así que sumarla de
+ * nuevo duplicaría. Pero la parte que se vendió afuera no la anotó nadie más,
+ * y su ingreso sí entra en las ventas del grupo: dejarla afuera haría que ese
+ * pan apareciera sin costo.
+ *
+ * Se reparte en la misma proporción en que se repartió lo producido. El
+ * resultado se ajusta solo: si la venta externa crece, entra más costo, sin
+ * tocar código.
+ */
+export function prorratearGastoProduccion(
+  totalCostos: number,
+  ventasExternas: number,
+  volumenProducido: number,
+): { suma: number; referencial: number } {
+  if (totalCostos <= 0) return { suma: 0, referencial: 0 };
+  // Sin volumen no hay con qué prorratear. Pasa en un período sin ventas pero
+  // con facturas cargadas: todo queda referencial antes que inventar un
+  // reparto, que es el criterio conservador para el total del grupo.
+  if (volumenProducido <= 0) return { suma: 0, referencial: totalCostos };
+  const proporcionExterna = Math.min(1, Math.max(0, ventasExternas / volumenProducido));
+  const suma = totalCostos * proporcionExterna;
+  return { suma, referencial: totalCostos - suma };
+}
+
 // Rentabilidad de Producción: siempre sobre el volumen producido, nunca sobre
 // la venta externa (el costo de los insumos corresponde a todo lo producido).
 export function calcularRentabilidad(
@@ -740,6 +771,10 @@ export async function GET(req: NextRequest) {
     const { totalVentas, ventasInternas, volumenProducido } =
       calcularKpiVentas(ventasInternasRaw, panExternoKpi);
     const rentabilidad    = calcularRentabilidad(volumenProducido, totalCostos, totalMerma);
+    // Qué parte de los insumos corresponde al pan vendido afuera (la única que
+    // puede sumar al gasto del grupo) y cuál ya pagó el local.
+    const { suma: costoVentaExterna, referencial: costoReferencial } =
+      prorratearGastoProduccion(totalCostos, totalVentas, volumenProducido);
 
     // ── Series por mes ───────────────────────────────────────────────────────
     // ventasPorMes = volumen producido, para el gráfico de la página de
@@ -871,6 +906,8 @@ export async function GET(req: NextRequest) {
     // ── Variante "mes completo" para el toggle Total/Hasta hoy ─────────────
     const totalCostosFinDeMes  = gastosFinDeMes.reduce((s, r) => s + r.monto, 0);
     const rentabilidadFinDeMes = calcularRentabilidad(volumenProducido, totalCostosFinDeMes, totalMerma);
+    const { suma: costoVentaExternaFinDeMes, referencial: costoReferencialFinDeMes } =
+      prorratearGastoProduccion(totalCostosFinDeMes, totalVentas, volumenProducido);
     const gastosMesMapFinDeMes: Record<string, { mes: number; anio: number; monto: number }> = {};
     for (const r of gastosFinDeMes) {
       if (!r.mes || !r.anio) continue;
@@ -882,13 +919,22 @@ export async function GET(req: NextRequest) {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, v]) => ({ key, mes: getMesLabel(v.mes, v.anio), monto: v.monto }));
     const finDeMes = {
-      kpi: { totalCostos: totalCostosFinDeMes, rentabilidad: rentabilidadFinDeMes },
+      kpi: {
+        totalCostos: totalCostosFinDeMes,
+        rentabilidad: rentabilidadFinDeMes,
+        costoVentaExterna: costoVentaExternaFinDeMes,
+        costoReferencial: costoReferencialFinDeMes,
+      },
       gastosPorMes: gastosPorMesFinDeMes,
     };
 
     return NextResponse.json({
       ok: true,
-      kpi: { totalVentas, ventasInternas, volumenProducido, ventasDistribuidora, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
+      kpi: {
+        totalVentas, ventasInternas, volumenProducido, ventasDistribuidora,
+        totalCostos, costoVentaExterna, costoReferencial,
+        totalMerma, rentabilidad, totalPedidos, totalUnidades,
+      },
       ventasPorMes,
       ventasExternasPorMes,
       gastosPorMes,

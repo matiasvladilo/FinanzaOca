@@ -20,7 +20,6 @@ import type { CierreCajaResponse, VentasResponse } from '@/types/api';
 import { toast } from '@/components/ui/Toast';
 import { PeriodSelect } from '@/components/ui/PeriodSelect';
 import { getSucursalColor, getSucursalConfig, sortSucursales } from '@/config/sucursales';
-import { esCompraInterna } from '@/lib/reports/unidades-referenciales';
 import { hoyISOChile, esMesActualChile, esMesFuturoChile } from '@/lib/date-utils';
 
 const MESES_SHORT = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -43,6 +42,16 @@ type ProductionSummary = {
   ventas: number;
   gastosHastaHoy: number;
   gastosFinDeMes: number;
+  /**
+   * El gasto de arriba, partido según la mezcla de ventas. `costoVentaExterna`
+   * es la porción que produjo el pan vendido afuera: no la anotó nadie más, así
+   * que es la única que suma al gasto del grupo. `costoReferencial` produjo lo
+   * que compraron las sucursales, que ya lo tienen en sus Facturas.
+   */
+  costoVentaExternaHastaHoy: number;
+  costoVentaExternaFinDeMes: number;
+  costoReferencialHastaHoy: number;
+  costoReferencialFinDeMes: number;
   /**
    * Venta de la rama Distribuidora por ConectOca. Viene de /api/produccion-data
    * porque sus pedidos se cargan bajo el mismo business_id que Producción. Es
@@ -203,6 +212,10 @@ export default function DashboardPage() {
           ventas: d.kpi?.totalVentas ?? 0,
           gastosHastaHoy: d.kpi?.totalCostos ?? 0,
           gastosFinDeMes: d.finDeMes?.kpi?.totalCostos ?? (d.kpi?.totalCostos ?? 0),
+          costoVentaExternaHastaHoy: d.kpi?.costoVentaExterna ?? 0,
+          costoVentaExternaFinDeMes: d.finDeMes?.kpi?.costoVentaExterna ?? (d.kpi?.costoVentaExterna ?? 0),
+          costoReferencialHastaHoy: d.kpi?.costoReferencial ?? 0,
+          costoReferencialFinDeMes: d.finDeMes?.kpi?.costoReferencial ?? (d.kpi?.costoReferencial ?? 0),
           ventasDistribuidora: d.kpi?.ventasDistribuidora ?? 0,
         });
       })
@@ -271,6 +284,8 @@ export default function DashboardPage() {
     const gastosPorMesSucursalActivo = modoEfectivo === 'total' ? (vData?.finDeMes?.gastosPorMesSucursal ?? vData?.gastosPorMesSucursal ?? {}) : (vData?.gastosPorMesSucursal ?? {});
     const totalGastosVentasActivo    = modoEfectivo === 'total' ? (vData?.finDeMes?.kpi?.totalGastos ?? vData?.kpi?.totalGastos ?? 0)          : (vData?.kpi?.totalGastos ?? 0);
     const produccionGastosActivo     = modoEfectivo === 'total' ? (produccionSummary?.gastosFinDeMes ?? 0)                                     : (produccionSummary?.gastosHastaHoy ?? 0);
+    const produccionCostoExternoActivo     = modoEfectivo === 'total' ? (produccionSummary?.costoVentaExternaFinDeMes ?? 0)                    : (produccionSummary?.costoVentaExternaHastaHoy ?? 0);
+    const produccionCostoReferencialActivo = modoEfectivo === 'total' ? (produccionSummary?.costoReferencialFinDeMes ?? 0)                     : (produccionSummary?.costoReferencialHastaHoy ?? 0);
     const distribuidoraGastosActivo  = modoEfectivo === 'total' ? distribuidoraGastos.finDeMes                                                 : distribuidoraGastos.hastaHoy;
 
     const { porLocal, porLocalMes, chartData, mesesDisponibles } = ccData;
@@ -279,11 +294,6 @@ export default function DashboardPage() {
     const registrosDiarios = vData?.registrosDiariosGastos ?? [];
     const gastosPorSucursal: Record<string, { gastos: number }> = {};
     // Cuánto de ese gasto fue comprarle pan a Producción. Alimenta el toggle
-    // "Sin compras internas" del Resumen por Sucursal: esa plata no sale del
-    // grupo, así que poder descontarla muestra el Índice 60 limpio de cada
-    // local. Se calcula siempre, pero solo esa tarjeta lo usa — los KPI, el
-    // gráfico y el resto del dashboard siguen con el gasto completo.
-    const intercompaniaPorSucursal: Record<string, number> = {};
     if (mesFiltro && registrosDiarios.length > 0) {
       // registrosDiariosGastos viene sin filtrar del server — cortar "hasta
       // hoy" para que este desglose por sucursal sume lo mismo que
@@ -295,20 +305,10 @@ export default function DashboardPage() {
         if (modoEfectivo === 'hastaHoy' && r.fecha > hoyISO) continue;
         if (!gastosPorSucursal[r.sucursal]) gastosPorSucursal[r.sucursal] = { gastos: 0 };
         gastosPorSucursal[r.sucursal].gastos += r.monto;
-        if (esCompraInterna(r.proveedor)) {
-          intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
-        }
       }
     } else {
       for (const [suc, d] of Object.entries(porSucursalActivo)) {
         gastosPorSucursal[suc] = { gastos: d.gastos };
-      }
-      // Sin mes elegido, porSucursalActivo viene pre-agregado y no trae
-      // proveedor; las compras internas se recorren aparte sobre las filas
-      // crudas, que sí lo traen.
-      for (const r of registrosDiarios) {
-        if (!r.fecha || !esCompraInterna(r.proveedor)) continue;
-        intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
       }
     }
 
@@ -329,15 +329,20 @@ export default function DashboardPage() {
       ventasPorLocal = Object.fromEntries(sucursales.map(s => [s, ventasPorLocal[s] ?? 0]));
     } else if (produccionSummary && (produccionSummary.ventas > 0 || produccionGastosActivo > 0)) {
       ventasPorLocal['Producción'] = produccionSummary.ventas;
-      gastosPorSucursal['Producción'] = { gastos: produccionGastosActivo };
+      // El gasto va partido: la parte que produjo el pan externo suma al
+      // grupo, la que produjo el pan de las sucursales queda referencial
+      // (ellas ya la anotaron). Ver prorratearGastoProduccion.
+      gastosPorSucursal['Producción'] = {
+        gastos: produccionCostoExternoActivo,
+        referencial: produccionCostoReferencialActivo,
+      };
     }
 
-    // Distribuidora entra como línea de gasto propia, solo referencial: su
-    // gasto ya está contado en las Facturas del local que le compra (vende
-    // a costo) — no se suma a totalGastos, ver fix 3 más arriba en esta
-    // misma tarea.
+    // Distribuidora no transforma nada: traspasa a costo, así que lo que
+    // compró a terceros es exactamente lo que el local le pagó y ya está en
+    // las Facturas del local. Va entera como referencial, sin parte que sume.
     if (!filtroActivo && distribuidoraGastosActivo > 0) {
-      gastosPorSucursal['Distribuidora'] = { gastos: distribuidoraGastosActivo };
+      gastosPorSucursal['Distribuidora'] = { gastos: 0, referencial: distribuidoraGastosActivo };
     }
 
     const totalVentas = Object.values(ventasPorLocal).reduce((s, v) => s + v, 0);
@@ -351,12 +356,13 @@ export default function DashboardPage() {
     } else {
       totalGastos = sucursales.reduce((s, suc) => s + (porSucursalActivo[suc]?.gastos ?? 0), 0);
     }
-    // Ni Distribuidora ni Producción suman acá. Las dos le venden a los
-    // locales a costo, así que lo que compran a terceros ya quedó anotado como
-    // gasto del local cuando este les compró (proveedores "Distribuidora Oca"
-    // y "Panadería y Pastelería" en sus Facturas, ver normalizeProveedorName).
-    // Sumar sus insumos encima contaría el mismo costo dos veces. Se siguen
-    // mostrando en gastosPorSucursal, solo como referencia.
+    // De Producción entra SOLO el costo del pan que vendió afuera: ese ingreso
+    // sí está en las ventas del grupo y nadie más anotó lo que costó
+    // producirlo. El resto de sus insumos, y todo el gasto de Distribuidora,
+    // quedan afuera: ya están en las Facturas del local que les compró
+    // (proveedores "Panadería y Pastelería" y "Distribuidora Oca", ver
+    // normalizeProveedorName), y sumarlos contaría el mismo costo dos veces.
+    if (!filtroActivo) totalGastos += produccionCostoExternoActivo;
 
     const margen = totalVentas > 0 ? ((totalVentas - totalGastos) / totalVentas) * 100 : null;
 
@@ -412,7 +418,6 @@ export default function DashboardPage() {
       topSucursal: distribucion[0] ?? null,
       medioPago: medioPagoMontos,
       gastosPorSucursal,
-      intercompaniaPorSucursal,
     };
   }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes]);
 
@@ -424,7 +429,9 @@ export default function DashboardPage() {
     // (`modoFiltro === 'mes' && esMesActualChile(mesFiltro) ? modoGastos :
     // 'hastaHoy'`, ver `computed`) siempre resuelve a 'hastaHoy': el toggle no
     // aplica en modo rango de fechas.
-    const produccionGastosActivo    = produccionSummary?.gastosHastaHoy ?? 0;
+    const produccionGastosActivo           = produccionSummary?.gastosHastaHoy ?? 0;
+    const produccionCostoExternoActivo     = produccionSummary?.costoVentaExternaHastaHoy ?? 0;
+    const produccionCostoReferencialActivo = produccionSummary?.costoReferencialHastaHoy ?? 0;
     const distribuidoraGastosActivo = distribuidoraGastos.hastaHoy;
     const sucursales = filters.sucursales;
     const filtroActivo = sucursales.length > 0 && sucursales.length < totalSucursales;
@@ -441,10 +448,7 @@ export default function DashboardPage() {
       ventasPorLocal[r.local] = (ventasPorLocal[r.local] ?? 0) + r.ventas;
       ef += r.efectivo ?? 0; tar += r.tarjeta ?? 0; tr += r.transf ?? 0;
     }
-    const gastosPorSucursal: Record<string, { gastos: number }> = {};
-    // Ver el comentario equivalente en `computed`: alimenta el toggle "Sin
-    // compras internas" del Resumen por Sucursal y nada más.
-    const intercompaniaPorSucursal: Record<string, number> = {};
+    const gastosPorSucursal: Record<string, { gastos: number; referencial?: number }> = {};
     let totalGastos = 0;
     for (const r of gastosDias) {
       if (!r.fecha) continue;
@@ -452,24 +456,23 @@ export default function DashboardPage() {
       if (fechaHasta && r.fecha > fechaHasta) continue;
       if (filtroActivo && !sucursales.includes(r.sucursal)) continue;
       totalGastos += r.monto;
-      if (r.sucursal && esCompraInterna(r.proveedor)) {
-        intercompaniaPorSucursal[r.sucursal] = (intercompaniaPorSucursal[r.sucursal] ?? 0) + r.monto;
-      }
       if (r.sucursal) {
         if (!gastosPorSucursal[r.sucursal]) gastosPorSucursal[r.sucursal] = { gastos: 0 };
         gastosPorSucursal[r.sucursal].gastos += r.monto;
       }
     }
-    // Producción: su venta externa sí suma; su gasto no (mismo criterio que en
-    // `computed` y que Distribuidora — ya está contado en el local).
+    // Mismo criterio que en `computed`: de Producción suma solo el costo del
+    // pan vendido afuera; el resto y todo Distribuidora quedan referenciales.
     if (!filtroActivo && produccionSummary && (produccionSummary.ventas > 0 || produccionGastosActivo > 0)) {
       ventasPorLocal['Producción'] = produccionSummary.ventas;
-      gastosPorSucursal['Producción'] = { gastos: produccionGastosActivo };
+      gastosPorSucursal['Producción'] = {
+        gastos: produccionCostoExternoActivo,
+        referencial: produccionCostoReferencialActivo,
+      };
+      totalGastos += produccionCostoExternoActivo;
     }
-    // Distribuidora vende a costo: referencial, ya contado en el gasto del
-    // local — no se suma al total (mismo criterio que en `computed`).
     if (!filtroActivo && distribuidoraGastosActivo > 0) {
-      gastosPorSucursal['Distribuidora'] = { gastos: distribuidoraGastosActivo };
+      gastosPorSucursal['Distribuidora'] = { gastos: 0, referencial: distribuidoraGastosActivo };
     }
     const totalVentas = Object.values(ventasPorLocal).reduce((s, v) => s + v, 0);
     const margen = totalVentas > 0 ? ((totalVentas - totalGastos) / totalVentas) * 100 : null;
@@ -482,7 +485,6 @@ export default function DashboardPage() {
       }));
     return {
       totalVentas, totalGastos, margen, distribucion, gastosPorSucursal,
-      intercompaniaPorSucursal,
       realChartData: computed?.realChartData ?? [],
       topSucursal: distribucion[0] ?? null,
       medioPago: { efectivo: ef, tarjeta: tar, transf: tr },
@@ -958,8 +960,6 @@ export default function DashboardPage() {
               gastosPorSucursal={activeData?.gastosPorSucursal ?? {}}
               totalVentas={activeData?.totalVentas ?? 0}
               loading={loading}
-              gastosReferenciales={['Producción']}
-              gastosIntercompania={activeData?.intercompaniaPorSucursal ?? {}}
               ventasReferenciales={{ Distribuidora: produccionSummary?.ventasDistribuidora ?? 0 }}
             />
           </div>
