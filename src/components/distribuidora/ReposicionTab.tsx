@@ -9,6 +9,14 @@ const fmtFull = (v: number) => `$${Math.round(v).toLocaleString('es-CL')}`;
 const fmtNum = (v: number) =>
   v.toLocaleString('es-CL', { maximumFractionDigits: 1 });
 
+// Renderiza stock saneable: alerta si es negativo, guion si es NaN.
+// Un stock negativo es un problema de datos que el encargado debe ver.
+const fmtStock = (stock: number) => {
+  if (!Number.isFinite(stock)) return '—';
+  if (stock < 0) return `⚠️ ${fmtNum(stock)}`;
+  return fmtNum(stock);
+};
+
 interface Fila {
   id: string;
   nombre: string;
@@ -58,9 +66,10 @@ export default function ReposicionTab({
 
     return {
       // Orden por urgencia: primero lo que se acaba antes.
-      aPedir: conMovimiento.sort((a, b) => (a.diasRestantes ?? 0) - (b.diasRestantes ?? 0)),
+      aPedir: conMovimiento.sort((a, b) => a.diasRestantes - b.diasRestantes),
       sinMovimiento: sin.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
-      proveedores: [...new Set(filas.map(f => f.proveedor).filter((x): x is string => !!x))].sort(),
+      // Solo proveedores que tienen productos con movimiento (evita filtros vacíos).
+      proveedores: [...new Set(conMovimiento.map(f => f.proveedor).filter((x): x is string => !!x))].sort(),
     };
   }, [catalogo, velocidad, diasCobertura]);
 
@@ -162,11 +171,11 @@ export default function ReposicionTab({
               </thead>
               <tbody>
                 {visibles.map(f => {
-                  const urgente = (f.diasRestantes ?? 99) <= diasCobertura;
+                  const urgente = f.diasRestantes <= diasCobertura;
                   return (
                     <tr key={f.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
                       <td className="py-2 pr-3" style={{ color: 'var(--text)' }}>{f.nombre}</td>
-                      <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>{fmtNum(f.stock)}</td>
+                      <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>{fmtStock(f.stock)}</td>
                       <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>{fmtNum(f.velocidad)}</td>
                       <td className="py-2 text-right font-semibold"
                         style={{ color: urgente ? '#EF4444' : 'var(--text-2)' }}>
