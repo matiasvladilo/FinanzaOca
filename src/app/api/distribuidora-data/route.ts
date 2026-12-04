@@ -37,8 +37,12 @@ import { getSupabaseClient } from '@/lib/supabase';
 import {
   OCA_BUSINESS_ID,
   esCategoriaDistribuidora,
+  fetchVentasSupabase,
+  localDePedidoConectOca,
   type CategoriaRaw,
 } from '@/app/api/produccion-data/route';
+import { VENTANA_VELOCIDAD_DIAS, calcularVelocidadDiaria } from '@/lib/data/reposicion';
+import { limitesUtcDelRango } from '@/lib/date-utils';
 
 const CACHE_PREFIX = 'distribuidora-v1';
 
@@ -233,6 +237,99 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
+// ── Ventas de Distribuidora (ConectOca) ──────────────────────────────────────
+
+export interface VentasDistribuidora {
+  total: number;
+  /** Cuánto le compró cada sucursal. La clave es el nombre del local. */
+  porLocal: Record<string, number>;
+  porProducto: Array<{ productId: string; nombre: string; unidades: number; ingresos: number }>;
+}
+
+/**
+ * Lo que Distribuidora le vendió a los locales por ConectOca en un rango.
+ *
+ * fetchVentasSupabase devuelve `categoriasExcluidas` = las categorías que
+ * cuelgan de DISTRIBUIDORA. Producción se queda con los ítems que NO están
+ * ahí; acá se hace exactamente lo contrario.
+ */
+async function fetchVentasDistribuidora(desdeISO: string, hastaISO: string): Promise<VentasDistribuidora> {
+  const { items, productCategoryMap, categoriasExcluidas, accountNameMap } =
+    await fetchVentasSupabase(desdeISO, hastaISO);
+
+  const porLocal: Record<string, number> = {};
+  const prodMap = new Map<string, { nombre: string; unidades: number; ingresos: number }>();
+  let total = 0;
+
+  for (const item of items) {
+    const productId = String(item.product_id ?? '');
+    const categoria = productCategoryMap[productId] ?? 'Sin área';
+    if (!categoriasExcluidas.has(categoria)) continue; // no es de Distribuidora
+
+    const cantidad = Number(item.quantity ?? 0);
+    const precio   = Number(item.price    ?? 0);
+    const importe  = cantidad * precio;
+    total += importe;
+
+    const local = localDePedidoConectOca(accountNameMap[String(item.user_id ?? '')]);
+    // Los pedidos que no son de una de las 4 sucursales (Despacho, cuentas
+    // personales) se agrupan aparte en vez de descartarse: si no, el desglose
+    // por local no cuadraría con el total.
+    const clave = local ?? 'Otros';
+    porLocal[clave] = (porLocal[clave] ?? 0) + importe;
+
+    const acc = prodMap.get(productId);
+    if (acc) {
+      acc.unidades += cantidad;
+      acc.ingresos += importe;
+    } else {
+      prodMap.set(productId, {
+        nombre: String(item.product_name ?? '(sin nombre)'),
+        unidades: cantidad,
+        ingresos: importe,
+      });
+    }
+  }
+
+  const porProducto = [...prodMap.entries()]
+    .map(([productId, v]) => ({ productId, ...v }))
+    .sort((a, b) => b.ingresos - a.ingresos);
+
+  return { total, porLocal, porProducto };
+}
+
+/**
+ * Unidades vendidas por día de cada producto, sobre los últimos
+ * VENTANA_VELOCIDAD_DIAS días.
+ *
+ * A propósito NO respeta el filtro de período de la página: alimenta la solapa
+ * Reposición, que responde "qué pido hoy". La velocidad de un mes cerrado no
+ * sirve para decidir el pedido de esta semana.
+ */
+async function fetchVelocidadVenta(): Promise<Record<string, number>> {
+  const hoy = new Date();
+  const desde = new Date(hoy.getTime() - VENTANA_VELOCIDAD_DIAS * 24 * 60 * 60 * 1000);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const { desdeISO, hastaISO } = limitesUtcDelRango(iso(desde), iso(hoy));
+
+  const { items, productCategoryMap, categoriasExcluidas } =
+    await fetchVentasSupabase(desdeISO, hastaISO);
+
+  const unidades: Record<string, number> = {};
+  for (const item of items) {
+    const productId = String(item.product_id ?? '');
+    const categoria = productCategoryMap[productId] ?? 'Sin área';
+    if (!categoriasExcluidas.has(categoria)) continue;
+    unidades[productId] = (unidades[productId] ?? 0) + Number(item.quantity ?? 0);
+  }
+
+  const velocidad: Record<string, number> = {};
+  for (const [productId, u] of Object.entries(unidades)) {
+    velocidad[productId] = calcularVelocidadDiaria(u, VENTANA_VELOCIDAD_DIAS);
+  }
+  return velocidad;
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
@@ -305,10 +402,21 @@ export async function GET(req: NextRequest) {
     // El catálogo es foto de AHORA, no del período: `products.stock` es el
     // stock actual. Por eso la clave de caché no lleva el rango — se comparte
     // entre períodos — y la solapa Reposición ignora el filtro.
-    const catalogo = await withCacheSWR(
-      `${CACHE_PREFIX}:catalogo`,
-      () => fetchCatalogoDistribuidora(),
+    const { desdeISO, hastaISO } = limitesUtcDelRango(
+      desde.toISOString().slice(0, 10),
+      hasta.toISOString().slice(0, 10),
     );
+
+    const [catalogo, ventas, velocidad] = await Promise.all([
+      // Foto de AHORA, no del período: la clave no lleva el rango.
+      withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora()),
+      withCacheSWR(`${CACHE_PREFIX}:ventas:${desdeISO}:${hastaISO}`,
+        () => fetchVentasDistribuidora(desdeISO, hastaISO)),
+      // Ventana fija de 30 días: la clave lleva el día de hoy para que se
+      // renueve una vez por día y no en cada request.
+      withCacheSWR(`${CACHE_PREFIX}:velocidad:${hoyISOChile()}`, () => fetchVelocidadVenta()),
+    ]);
+
     const valorStock = catalogo.reduce(
       (s, p) => s + (p.costoUnitario !== null ? p.stock * p.costoUnitario : 0),
       0,
@@ -316,11 +424,14 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      kpi: { ...hastaHoy.kpi, valorStock },
+      kpi: { ...hastaHoy.kpi, valorStock, totalVentas: ventas.total },
       gastosPorMes: hastaHoy.gastosPorMes,
       topProveedores: hastaHoy.topProveedores,
       detalle: hastaHoy.detalle,
       catalogo,
+      ventas,
+      velocidad,
+      ventanaVelocidadDias: VENTANA_VELOCIDAD_DIAS,
       mesDesde,
       mesHasta,
       finDeMes,
