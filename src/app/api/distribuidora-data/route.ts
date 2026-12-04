@@ -4,15 +4,15 @@
  * Gastos de la Distribuidora (compras para abastecerse), leídos de la pestaña
  * "Facturas" de su planilla de Google Sheets.
  *
- * IMPORTANTE — esta ruta NO devuelve ventas, y es deliberado: los pedidos de la
- * Distribuidora se cargan en ConectOca bajo el mismo business_id que Producción,
- * pero /api/produccion-data EXCLUYE esos ítems (ver esCategoriaDistribuidora)
- * porque son mercadería de Distribuidora, no producción propia. Como
- * Distribuidora vende a costo (sin margen), no hay ninguna "venta" propia que
- * valga la pena trackear — lo único relevante es su gasto, y ese ya queda
- * anotado en la planilla del local que compra (proveedor "Distribuidora Oca",
- * ver normalizeProveedorName en src/lib/data/parsers.ts). Traer las ventas acá
- * no sumaría nada nuevo.
+ * Desde el panel de Distribuidora esta ruta SÍ devuelve ventas, catálogo y
+ * stock, leídos de ConectOca: los pedidos de Distribuidora se cargan bajo el
+ * mismo business_id que Producción, y /api/produccion-data los excluye de sus
+ * números (ver esCategoriaDistribuidora) justamente porque son mercadería de
+ * Distribuidora. Acá se hace la operación inversa: se queda solo con esos.
+ *
+ * Que la venta aparezca acá NO la convierte en venta del grupo: es
+ * intercompañía, el local la registra de nuevo al revender. El dashboard la
+ * sigue mostrando como referencial y sin sumar.
  *
  * El gasto tampoco se suma a los de Producción ni al total consolidado del
  * dashboard (src/app/page.tsx, `computed`/`computedDateRange`): va como línea
@@ -33,6 +33,12 @@ import { getMesLabel } from '@/lib/data/parsers';
 import { withCacheSWR } from '@/lib/data/cache';
 import { requireAuth } from '@/lib/auth-api';
 import { hoyISOChile } from '@/lib/date-utils';
+import { getSupabaseClient } from '@/lib/supabase';
+import {
+  OCA_BUSINESS_ID,
+  esCategoriaDistribuidora,
+  type CategoriaRaw,
+} from '@/app/api/produccion-data/route';
 
 const CACHE_PREFIX = 'distribuidora-v1';
 
@@ -55,6 +61,152 @@ function getDateRange(params: {
     desde: new Date(Date.UTC(dy, dm - 1, 1, 0, 0, 0, 0)),
     hasta: new Date(Date.UTC(hy, hm, 0, 23, 59, 59, 999)), // último ms del mes
   };
+}
+
+// ── Catálogo de Distribuidora (ConectOca) ────────────────────────────────────
+
+export interface ProductoDistribuidora {
+  id: string;
+  nombre: string;
+  sku: string | null;
+  stock: number;
+  precioVenta: number;
+  /** Si está en false el producto no se repone: no entra en la solapa Reposición. */
+  trackStock: boolean;
+  /** Costo del último lote con saldo. null si el producto no tiene lote vivo. */
+  costoUnitario: number | null;
+  proveedor: string | null;
+  precioCompra: number | null;
+}
+
+type SupabaseQueryBuilder = ReturnType<ReturnType<typeof getSupabaseClient>['from']>;
+
+/**
+ * Trae todas las páginas de una tabla de Supabase.
+ *
+ * PostgREST corta en 1000 filas por configuración del servidor y un .limit()
+ * más alto no levanta ese techo — hay que paginar. El orden por `id` es
+ * imprescindible: sin ORDER BY, Postgres no garantiza ningún orden y entre
+ * páginas se repiten y se pierden filas.
+ */
+async function traerTodo(
+  tabla: string,
+  columnas: string,
+  filtrar?: (q: SupabaseQueryBuilder) => SupabaseQueryBuilder,
+): Promise<Record<string, unknown>[]> {
+  const db = getSupabaseClient();
+  const filas: Record<string, unknown>[] = [];
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    let q = db.from(tabla).select(columnas).eq('business_id', OCA_BUSINESS_ID) as SupabaseQueryBuilder;
+    if (filtrar) q = filtrar(q);
+    const { data, error } = await (q as unknown as {
+      order: (c: string, o: { ascending: boolean }) => {
+        range: (a: number, b: number) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
+      };
+    }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) {
+      console.error(`[distribuidora-data] ${tabla} error:`, error.message);
+      break;
+    }
+    if (!data?.length) break;
+    filas.push(...data);
+    if (data.length < PAGE) break;
+  }
+  return filas;
+}
+
+/**
+ * Productos activos de la rama DISTRIBUIDORA, con su stock, su precio de venta,
+ * el costo de su último lote vivo y su precio de compra.
+ *
+ * Cobertura real de los datos al escribir esto: 387 productos, 387 con stock,
+ * 298 con lote vivo y 145 con precio de compra. Los campos que faltan van en
+ * null y el front los muestra como tales, en vez de asumir cero — un total que
+ * aparenta ser completo cuando cubre un tercio del catálogo engaña más de lo
+ * que informa.
+ */
+async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
+  if (!process.env.SUPABASE_URL || !(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY)) {
+    return [];
+  }
+  const db = getSupabaseClient();
+
+  const { data: catData, error: catError } = await db
+    .from('categories')
+    .select('id, name, parent_id')
+    .eq('business_id', OCA_BUSINESS_ID);
+  if (catError) {
+    console.error('[distribuidora-data] categories error:', catError.message);
+    return [];
+  }
+
+  const categorias: CategoriaRaw[] = (catData ?? []).map(c => {
+    const r = c as Record<string, unknown>;
+    return {
+      id: String(r.id ?? ''),
+      name: String(r.name ?? ''),
+      parent_id: r.parent_id ? String(r.parent_id) : null,
+    };
+  });
+  const porId = new Map(categorias.map(c => [c.id, c]));
+  const idsDistribuidora = new Set(
+    categorias.filter(c => c.id && esCategoriaDistribuidora(c.id, porId)).map(c => c.id),
+  );
+  if (idsDistribuidora.size === 0) return [];
+
+  const [productos, lotes, precios] = await Promise.all([
+    traerTodo('products', 'id, name, sku, stock, price, track_stock, unlimited_stock, category_id, archived_at',
+      q => q.is('archived_at', null) as SupabaseQueryBuilder),
+    traerTodo('product_lots', 'id, product_id, costo_unitario, cantidad_restante, created_at',
+      q => q.gt('cantidad_restante', 0) as SupabaseQueryBuilder),
+    traerTodo('precios_compra', 'product_id, proveedor_nombre, proveedor, precio_unidad, observado_en'),
+  ]);
+
+  // product_id → costo del lote vivo más reciente
+  const costoPorProducto = new Map<string, { costo: number; fecha: string }>();
+  for (const l of lotes) {
+    const pid = String(l.product_id ?? '');
+    const costo = Number(l.costo_unitario ?? 0);
+    const fecha = String(l.created_at ?? '');
+    if (!pid || !Number.isFinite(costo)) continue;
+    const previo = costoPorProducto.get(pid);
+    if (!previo || fecha > previo.fecha) costoPorProducto.set(pid, { costo, fecha });
+  }
+
+  // product_id → precio de compra observado más recientemente
+  const precioPorProducto = new Map<string, { proveedor: string | null; precio: number; fecha: string }>();
+  for (const p of precios) {
+    const pid = String(p.product_id ?? '');
+    const precio = Number(p.precio_unidad ?? 0);
+    const fecha = String(p.observado_en ?? '');
+    if (!pid || !Number.isFinite(precio) || precio <= 0) continue;
+    const previo = precioPorProducto.get(pid);
+    if (!previo || fecha > previo.fecha) {
+      const nombre = String(p.proveedor_nombre ?? p.proveedor ?? '').trim();
+      precioPorProducto.set(pid, { proveedor: nombre || null, precio, fecha });
+    }
+  }
+
+  return productos
+    .filter(p => idsDistribuidora.has(String(p.category_id ?? '')))
+    .map(p => {
+      const id = String(p.id ?? '');
+      const costo  = costoPorProducto.get(id);
+      const compra = precioPorProducto.get(id);
+      return {
+        id,
+        nombre: String(p.name ?? '(sin nombre)'),
+        sku: p.sku ? String(p.sku) : null,
+        stock: Number(p.stock ?? 0),
+        precioVenta: Number(p.price ?? 0),
+        trackStock: Boolean(p.track_stock) && !p.unlimited_stock,
+        costoUnitario: costo ? costo.costo : null,
+        proveedor: compra ? compra.proveedor : null,
+        precioCompra: compra ? compra.precio : null,
+      };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 export async function GET(req: NextRequest) {
@@ -126,12 +278,25 @@ export async function GET(req: NextRequest) {
     const finDeMesFull = agregar(gastosFinDeMes);
     const finDeMes = { kpi: finDeMesFull.kpi, gastosPorMes: finDeMesFull.gastosPorMes };
 
+    // El catálogo es foto de AHORA, no del período: `products.stock` es el
+    // stock actual. Por eso la clave de caché no lleva el rango — se comparte
+    // entre períodos — y la solapa Reposición ignora el filtro.
+    const catalogo = await withCacheSWR(
+      `${CACHE_PREFIX}:catalogo`,
+      () => fetchCatalogoDistribuidora(),
+    );
+    const valorStock = catalogo.reduce(
+      (s, p) => s + (p.costoUnitario !== null ? p.stock * p.costoUnitario : 0),
+      0,
+    );
+
     return NextResponse.json({
       ok: true,
-      kpi: hastaHoy.kpi,
+      kpi: { ...hastaHoy.kpi, valorStock },
       gastosPorMes: hastaHoy.gastosPorMes,
       topProveedores: hastaHoy.topProveedores,
       detalle: hastaHoy.detalle,
+      catalogo,
       mesDesde,
       mesHasta,
       finDeMes,
