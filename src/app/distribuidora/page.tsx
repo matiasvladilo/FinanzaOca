@@ -147,7 +147,7 @@ function DistribuidoraContenido() {
         if (!d.ok) { setError(d.error ?? 'No se pudo cargar'); setData(null); return; }
         setData(d);
       })
-      .catch(e => { if (!cancelled) setError(String(e)); })
+      .catch(e => { if (!cancelled) { setError(String(e)); setData(null); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [mesDesde, mesHasta]);
