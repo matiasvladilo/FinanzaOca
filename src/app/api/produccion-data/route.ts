@@ -59,9 +59,9 @@ const COLORES = ['#3B82F6', '#8B5CF6', '#10B981', '#F97316', '#EF4444', '#06B6D4
 // relación real está en el dato: todas cuelgan de la categoría "DISTRIBUIDORA"
 // vía parent_id. Se usa esa relación en vez de una lista de nombres, para que
 // una subcategoría nueva quede afuera sola, sin tocar código.
-interface CategoriaRaw { id: string; name: string; parent_id: string | null }
+export interface CategoriaRaw { id: string; name: string; parent_id: string | null }
 
-function esCategoriaDistribuidora(id: string, porId: Map<string, CategoriaRaw>): boolean {
+export function esCategoriaDistribuidora(id: string, porId: Map<string, CategoriaRaw>): boolean {
   let cur = porId.get(id);
   let guard = 0; // corta ante un parent_id circular por dato corrupto
   while (cur && guard++ < 10) {
@@ -281,7 +281,7 @@ async function fetchMerma(local: string, desde: Date, hasta: Date) {
     .filter(r => !filterLocal || r.local.toLowerCase() === filterLocal);
 }
 
-const OCA_BUSINESS_ID = 'd1fa7f40-c5e1-4bc2-9ffc-c8483950b758';
+export const OCA_BUSINESS_ID = 'd1fa7f40-c5e1-4bc2-9ffc-c8483950b758';
 
 // ── Normalización de nombres de categoría ─────────────────────────────────────
 function normalizeCat(name: string): string {
@@ -438,7 +438,7 @@ function coincideNombreProducto(nombreReal: string, query: string): boolean {
  * y opcional, vacío en ~80% de los pedidos. Se abandonó por accountNameMap
  * porque el nombre de la cuenta sí está siempre.)
  */
-function localDePedidoConectOca(nombreCuenta: unknown): string | null {
+export function localDePedidoConectOca(nombreCuenta: unknown): string | null {
   const s = String(nombreCuenta ?? '').trim().toUpperCase();
   if (!s) return null;
   if (s.includes('LA REINA')) return 'La Reina';
