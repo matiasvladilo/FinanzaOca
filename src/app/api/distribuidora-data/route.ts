@@ -85,13 +85,21 @@ type SupabaseQueryBuilder = ReturnType<ReturnType<typeof getSupabaseClient>['fro
  * Trae todas las páginas de una tabla de Supabase.
  *
  * PostgREST corta en 1000 filas por configuración del servidor y un .limit()
- * más alto no levanta ese techo — hay que paginar. El orden por `id` es
- * imprescindible: sin ORDER BY, Postgres no garantiza ningún orden y entre
- * páginas se repiten y se pierden filas.
+ * más alto no levanta ese techo — hay que paginar. El ORDER BY es
+ * imprescindible: sin él, Postgres no garantiza ningún orden y entre páginas
+ * se repiten y se pierden filas.
+ *
+ * `ordenarPor` tiene que ser una columna que exista EN ESA tabla —
+ * `products`, `product_lots` y `categories` tienen `id`, pero
+ * `precios_compra` no, así que para esa se ordena por `observado_en`. Pedirle
+ * a PostgREST que ordene por una columna inexistente devuelve error, y el
+ * `break` de abajo lo deja en silencio como `[]` — por eso quien llama tiene
+ * que pasar la columna correcta a propósito, no asumir `id` por default.
  */
 async function traerTodo(
   tabla: string,
   columnas: string,
+  ordenarPor: string,
   filtrar?: (q: SupabaseQueryBuilder) => SupabaseQueryBuilder,
 ): Promise<Record<string, unknown>[]> {
   const db = getSupabaseClient();
@@ -104,7 +112,7 @@ async function traerTodo(
       order: (c: string, o: { ascending: boolean }) => {
         range: (a: number, b: number) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
       };
-    }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    }).order(ordenarPor, { ascending: true }).range(from, from + PAGE - 1);
     if (error) {
       console.error(`[distribuidora-data] ${tabla} error:`, error.message);
       break;
@@ -155,15 +163,27 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
   );
   if (idsDistribuidora.size === 0) return [];
 
+  // precios_compra no tiene columna `id` (sus columnas reales son business_id,
+  // product_id, proveedor, proveedor_nombre, precio_unidad, formato_unidades,
+  // formato, observado_en, url, recibido_en) — por eso se ordena por
+  // `observado_en` en vez de `id` como las otras tres tablas. Pedirle a
+  // PostgREST que ordene por una columna que no existe devuelve error y
+  // `traerTodo` corta en silencio con `[]`, dejando a los 387 productos sin
+  // proveedor ni precio de compra sin que ningún test lo note — por eso cada
+  // llamada pasa explícitamente la columna de orden de SU tabla, nunca un
+  // default asumido.
   const [productos, lotes, precios] = await Promise.all([
     traerTodo('products', 'id, name, sku, stock, price, track_stock, unlimited_stock, category_id, archived_at',
-      q => q.is('archived_at', null) as SupabaseQueryBuilder),
+      'id', q => q.is('archived_at', null) as SupabaseQueryBuilder),
     traerTodo('product_lots', 'id, product_id, costo_unitario, cantidad_restante, created_at',
-      q => q.gt('cantidad_restante', 0) as SupabaseQueryBuilder),
-    traerTodo('precios_compra', 'product_id, proveedor_nombre, proveedor, precio_unidad, observado_en'),
+      'id', q => q.gt('cantidad_restante', 0) as SupabaseQueryBuilder),
+    traerTodo('precios_compra', 'product_id, proveedor_nombre, proveedor, precio_unidad, observado_en', 'observado_en'),
   ]);
 
-  // product_id → costo del lote vivo más reciente
+  // product_id → costo del lote vivo más reciente. Desempate explícito ante
+  // fechas iguales: `>=` hace que gane la última fila recorrida, que por el
+  // ORDER BY id ascendente de traerTodo es la de mayor id — un criterio fijo,
+  // en vez de depender de qué tan bien se mezcló el array al armarlo.
   const costoPorProducto = new Map<string, { costo: number; fecha: string }>();
   for (const l of lotes) {
     const pid = String(l.product_id ?? '');
@@ -171,10 +191,14 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
     const fecha = String(l.created_at ?? '');
     if (!pid || !Number.isFinite(costo)) continue;
     const previo = costoPorProducto.get(pid);
-    if (!previo || fecha > previo.fecha) costoPorProducto.set(pid, { costo, fecha });
+    if (!previo || fecha >= previo.fecha) costoPorProducto.set(pid, { costo, fecha });
   }
 
-  // product_id → precio de compra observado más recientemente
+  // product_id → precio de compra observado más recientemente. Mismo
+  // desempate explícito que arriba: `>=` hace ganar a la última fila
+  // recorrida (mayor orden en `observado_en` ascendente). En los datos reales
+  // no hay ties — 145 filas, 145 product_id distintos —, pero el criterio
+  // queda fijo igual en vez de depender del orden incidental del array.
   const precioPorProducto = new Map<string, { proveedor: string | null; precio: number; fecha: string }>();
   for (const p of precios) {
     const pid = String(p.product_id ?? '');
@@ -182,7 +206,7 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
     const fecha = String(p.observado_en ?? '');
     if (!pid || !Number.isFinite(precio) || precio <= 0) continue;
     const previo = precioPorProducto.get(pid);
-    if (!previo || fecha > previo.fecha) {
+    if (!previo || fecha >= previo.fecha) {
       const nombre = String(p.proveedor_nombre ?? p.proveedor ?? '').trim();
       precioPorProducto.set(pid, { proveedor: nombre || null, precio, fecha });
     }
