@@ -29,9 +29,9 @@ ninguna base: cero `insert`, `update`, `upsert` o `delete` en todo `src/`.
 
 1. **Tres solapas**: Resumen financiero, Reposición, Productos.
 2. **La reposición se calcula por velocidad de venta, no por `min_stock`.** Solo
-   10 de los 387 productos tienen mínimo cargado; en cambio 364 de los 380
-   activos tuvieron venta en los últimos 60 días. La velocidad cubre el 96% del
-   catálogo y el mínimo el 3%.
+   10 de los 387 productos tienen mínimo cargado; en cambio 342 de los 379
+   elegibles tuvieron venta en los últimos 30 días. La velocidad cubre el 90%
+   del catálogo y el mínimo el 3%.
 3. **Cobertura por defecto: 10 días** (ciclo semanal de pedidos + 3 de colchón),
    editable desde el panel. El usuario confirmó que en general se pide una vez
    por semana, aunque varía según el proveedor; el agrupamiento por proveedor
@@ -56,7 +56,7 @@ hijas por `parent_id` (ver `esCategoriaDistribuidora`).
 | Stock actual | `products.stock` | 387 de 387 |
 | Seguimiento de stock | `products.track_stock` | 386 de 387 |
 | Mínimo configurado | `products.min_stock` | **10 de 387** |
-| Histórico de ventas | `order_items` | 364 de 380 activos con venta en 60 días |
+| Histórico de ventas | `order_items` | 342 de 379 elegibles con venta en 30 días |
 | Precio de compra y proveedor | `precios_compra` | **145 de 387** |
 | Costo del stock | `product_lots.costo_unitario` | **298 de 380 activos** |
 | Compras a proveedores | planilla de Facturas | ya la lee la ruta actual |
@@ -73,7 +73,7 @@ las solapas lo obedecen, y la diferencia es deliberada:
 - **Resumen y Productos responden al filtro.** Son análisis de un período: qué
   se vendió y qué se compró entre tal y tal fecha.
 - **Reposición ignora el filtro.** Responde "qué pido hoy", y para eso el stock
-  relevante es el de ahora y la velocidad se mide sobre una ventana fija de 60
+  relevante es el de ahora y la velocidad se mide sobre una ventana fija de 30
   días hacia atrás. Mirar la reposición de un mes cerrado no significa nada: el
   stock que muestra `products.stock` es el actual, no el que había entonces.
   El panel lo dice en pantalla para que no se lea como un dato del período.
@@ -112,8 +112,9 @@ sugerido a pedir   = max(0, velocidad × díasDeCobertura − stock actual)
 Columnas: producto, stock actual, velocidad diaria, días que quedan, sugerido,
 proveedor, precio de compra y costo estimado de esa línea.
 
-- Ventana de venta para la velocidad: **60 días**, la misma con la que se validó
-  la cobertura del catálogo.
+- Ventana de venta para la velocidad: **30 días**. Se eligió sobre 60 porque
+  reacciona antes a un cambio de demanda; el costo es que 21 productos más caen
+  en "sin movimiento" (342 con venta en 30 días contra 363 en 60).
 - Orden por urgencia (menos días de cobertura primero).
 - Agrupable por proveedor, para armar el pedido de cada uno.
 - Parámetro de días de cobertura editable, por defecto 10.
