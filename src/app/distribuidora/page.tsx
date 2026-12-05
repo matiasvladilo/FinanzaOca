@@ -214,9 +214,14 @@ function DistribuidoraContenido() {
     ? mesKeyToLabel(mesDesde)
     : `${mesKeyToLabel(mesDesde)} – ${mesKeyToLabel(mesHasta)}`;
 
-  // Venta contra compra, mes a mes. La venta solo existe para el período
-  // consultado, así que el gráfico muestra el gasto histórico y la venta
-  // únicamente donde hay dato.
+  // Solo la compra a proveedores, mes a mes — una sola serie, igual que el
+  // título de la tarjeta ("Compras a proveedores por mes").
+  //
+  // El spec pedía "evolución mensual de venta contra compra", pero la venta no
+  // está acá: el API devuelve `ventas.total` para el período consultado, no
+  // una serie por mes. Agregarla requiere un campo nuevo en el API y es una
+  // decisión de alcance todavía no tomada, así que el gráfico muestra lo que
+  // tiene y lo dice.
   const chartData = useMemo(() => {
     if (!data) return [];
     return data.gastosPorMes.map(g => ({ mes: g.mes, compras: g.monto }));
