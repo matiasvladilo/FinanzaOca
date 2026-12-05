@@ -41,6 +41,17 @@ interface Fila {
 type FilaConMovimiento = Fila & { diasRestantes: number };
 const tieneMovimiento = (f: Fila): f is FilaConMovimiento => f.diasRestantes !== null;
 
+/**
+ * Aplica el filtro de proveedor. Genérico para que lo usen por igual las dos
+ * secciones ("Qué pedir" y "Sin movimiento") sin perder el estrechamiento de
+ * `FilaConMovimiento` en la primera.
+ */
+function filtrarPorProveedor<T extends { proveedor: string | null }>(filas: T[], filtro: string): T[] {
+  if (filtro === 'todos') return filas;
+  if (filtro === 'sin-proveedor') return filas.filter(f => !f.proveedor);
+  return filas.filter(f => f.proveedor === filtro);
+}
+
 export default function ReposicionTab({
   catalogo, velocidad, ventanaDias, loading,
 }: {
@@ -80,16 +91,19 @@ export default function ReposicionTab({
       // Orden por urgencia: primero lo que se acaba antes.
       aPedir: conMovimiento.sort((a, b) => a.diasRestantes - b.diasRestantes),
       sinMovimiento: sin.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
-      // Solo proveedores que tienen productos con movimiento (evita filtros vacíos).
-      proveedores: [...new Set(conMovimiento.map(f => f.proveedor).filter((x): x is string => !!x))].sort(),
+      // Proveedores de CUALQUIER producto elegible, no solo de los que tienen
+      // movimiento: ahora que "Sin movimiento" también respeta el filtro, un
+      // proveedor que solo tiene productos quietos igual da una vista útil, y
+      // antes no se podía ni elegir.
+      proveedores: [...new Set(filas.map(f => f.proveedor).filter((x): x is string => !!x))].sort(),
     };
   }, [catalogo, velocidad, diasCobertura]);
 
-  const visibles = proveedorFiltro === 'todos'
-    ? aPedir
-    : proveedorFiltro === 'sin-proveedor'
-      ? aPedir.filter(f => !f.proveedor)
-      : aPedir.filter(f => f.proveedor === proveedorFiltro);
+  // El filtro de proveedor se aplica a las DOS secciones. Antes solo filtraba
+  // "Qué pedir": elegías un proveedor y abajo seguías viendo los productos sin
+  // movimiento de todos.
+  const visibles       = filtrarPorProveedor(aPedir, proveedorFiltro);
+  const sinMovVisibles = filtrarPorProveedor(sinMovimiento, proveedorFiltro);
 
   const conSugerido = visibles.filter(f => f.sugerido > 0);
   const costoTotal  = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
@@ -212,17 +226,17 @@ export default function ReposicionTab({
       </div>
 
       {/* Sin movimiento */}
-      {sinMovimiento.length > 0 && (
+      {sinMovVisibles.length > 0 && (
         <div className="rounded-2xl border p-5" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <h2 className="text-[14px] font-semibold mb-1 flex items-center gap-2" style={{ color: 'var(--text)' }}>
             <PackageCheck className="w-4 h-4" />
-            Sin movimiento ({sinMovimiento.length})
+            Sin movimiento ({sinMovVisibles.length})
           </h2>
           <p className="text-[11px] mb-3" style={{ color: 'var(--text-3)' }}>
             No se vendieron en los últimos {ventanaDias} días, así que no se les puede proyectar cobertura.
           </p>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]" style={{ color: 'var(--text-2)' }}>
-            {sinMovimiento.map(f => (
+            {sinMovVisibles.map(f => (
               <span key={f.id}>{f.nombre} <span style={{ color: 'var(--text-3)' }}>({fmtNum(f.stock)})</span></span>
             ))}
           </div>
