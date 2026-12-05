@@ -225,6 +225,11 @@ export default function DashboardPage() {
 
     // Distribuidora: solo gastos. Si SHEET_DISTRIBUIDORA_ID no está configurada
     // la ruta responde 503 y queda en 0, sin romper el resto del panel.
+    //
+    // A propósito SIN `incluirConectOca`: de toda la respuesta acá se leen dos
+    // números (kpi.totalGastos y finDeMes.kpi.totalGastos), que salen de la
+    // planilla. Pedir los bloques de ConectOca haría que cada carga del
+    // dashboard barriera orders/order_items y el catálogo entero para nada.
     fetch(`/api/distribuidora-data?${params}`)
       .then(r => r.json())
       .then(d => {

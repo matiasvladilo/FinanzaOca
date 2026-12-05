@@ -323,11 +323,15 @@ async function fetchVentasDistribuidora(desdeISO: string, hastaISO: string): Pro
  * Reposición, que responde "qué pido hoy". La velocidad de un mes cerrado no
  * sirve para decidir el pedido de esta semana.
  */
-async function fetchVelocidadVenta(): Promise<Record<string, number>> {
-  const hoy = new Date();
-  const desde = new Date(hoy.getTime() - VENTANA_VELOCIDAD_DIAS * 24 * 60 * 60 * 1000);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const { desdeISO, hastaISO } = limitesUtcDelRango(iso(desde), iso(hoy));
+async function fetchVelocidadVenta(hoyISO: string): Promise<Record<string, number>> {
+  // Un solo reloj. Antes la ventana se armaba con `new Date()` + `toISOString()`
+  // (día UTC) mientras la clave de caché usaba `hoyISOChile()`: entre las 21:00
+  // y la medianoche de Chile la clave ya había cambiado de día y la ventana
+  // todavía no, así que la ventana cacheada podía quedar corrida un día. Ahora
+  // el día de Chile que recibe es el único criterio, el mismo de la clave.
+  const [y, m, d] = hoyISO.split('-').map(Number);
+  const desde = new Date(Date.UTC(y, m - 1, d) - VENTANA_VELOCIDAD_DIAS * 24 * 60 * 60 * 1000);
+  const { desdeISO, hastaISO } = limitesUtcDelRango(desde.toISOString().slice(0, 10), hoyISO);
 
   const { items, productCategoryMap, categoriasExcluidas } =
     await fetchVentasSupabase(desdeISO, hastaISO);
@@ -371,6 +375,21 @@ export async function GET(req: NextRequest) {
     const mesHasta   = searchParams.get('mesHasta')   ?? defaultHasta;
     const fechaDesde = searchParams.get('fechaDesde') ?? '';
     const fechaHasta = searchParams.get('fechaHasta') ?? '';
+
+    // Los bloques de ConectOca (catálogo, ventas, velocidad) se calculan solo
+    // a pedido. El consumidor principal de esta ruta NO es el panel: es el
+    // dashboard (src/app/page.tsx), que de toda la respuesta lee únicamente
+    // kpi.totalGastos y finDeMes.kpi.totalGastos. Calcularlos para él costaba
+    // ~9 idas y vueltas a Supabase y ~14.000 filas por carga — dos barridos
+    // paginados de orders + order_items, tres páginas de catálogo y dos
+    // lecturas repetidas del trío categories/products/profiles — para datos
+    // que después descartaba. En Netlify el proceso arranca en frío seguido,
+    // así que el caché en memoria no lo amortizaba.
+    //
+    // Se omiten del JSON en vez de mandarlos vacíos: un 0 en `valorStock`
+    // indistinguible de un valor real es justo la clase de dato que después
+    // alguien lee de buena fe.
+    const conConectOca = searchParams.get('incluirConectOca') === '1';
 
     const { desde, hasta } = getDateRange({ mesDesde, mesHasta, fechaDesde, fechaHasta });
 
@@ -416,43 +435,51 @@ export async function GET(req: NextRequest) {
     const finDeMesFull = agregar(gastosFinDeMes);
     const finDeMes = { kpi: finDeMesFull.kpi, gastosPorMes: finDeMesFull.gastosPorMes };
 
-    // El catálogo es foto de AHORA, no del período: `products.stock` es el
-    // stock actual. Por eso la clave de caché no lleva el rango — se comparte
-    // entre períodos — y la solapa Reposición ignora el filtro.
-    const { desdeISO, hastaISO } = limitesUtcDelRango(
-      desde.toISOString().slice(0, 10),
-      hasta.toISOString().slice(0, 10),
-    );
-
-    const [catalogo, ventas, velocidad] = await Promise.all([
-      // Foto de AHORA, no del período: la clave no lleva el rango.
-      withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora()),
-      withCacheSWR(`${CACHE_PREFIX}:ventas:${desdeISO}:${hastaISO}`,
-        () => fetchVentasDistribuidora(desdeISO, hastaISO)),
-      // Ventana fija de 30 días: la clave lleva el día de hoy para que se
-      // renueve una vez por día y no en cada request.
-      withCacheSWR(`${CACHE_PREFIX}:velocidad:${hoyISOChile()}`, () => fetchVelocidadVenta()),
-    ]);
-
-    const valorStock = catalogo.reduce(
-      (s, p) => s + (p.costoUnitario !== null ? p.stock * p.costoUnitario : 0),
-      0,
-    );
-
-    return NextResponse.json({
+    // Bloque de gastos (Google Sheets), que es lo único que necesitan TODOS
+    // los llamadores. Lo de ConectOca se agrega aparte y solo a pedido.
+    const respuesta: Record<string, unknown> = {
       ok: true,
-      kpi: { ...hastaHoy.kpi, valorStock, totalVentas: ventas.total },
+      kpi: { ...hastaHoy.kpi },
       gastosPorMes: hastaHoy.gastosPorMes,
       topProveedores: hastaHoy.topProveedores,
       detalle: hastaHoy.detalle,
-      catalogo,
-      ventas,
-      velocidad,
-      ventanaVelocidadDias: VENTANA_VELOCIDAD_DIAS,
       mesDesde,
       mesHasta,
       finDeMes,
-    });
+    };
+
+    if (conConectOca) {
+      // El catálogo es foto de AHORA, no del período: `products.stock` es el
+      // stock actual. Por eso la clave de caché no lleva el rango — se comparte
+      // entre períodos — y la solapa Reposición ignora el filtro.
+      const { desdeISO, hastaISO } = limitesUtcDelRango(
+        desde.toISOString().slice(0, 10),
+        hasta.toISOString().slice(0, 10),
+      );
+
+      const [catalogo, ventas, velocidad] = await Promise.all([
+        // Foto de AHORA, no del período: la clave no lleva el rango.
+        withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora()),
+        withCacheSWR(`${CACHE_PREFIX}:ventas:${desdeISO}:${hastaISO}`,
+          () => fetchVentasDistribuidora(desdeISO, hastaISO)),
+        // Ventana fija de 30 días: la clave lleva el día de hoy para que se
+        // renueve una vez por día y no en cada request.
+        withCacheSWR(`${CACHE_PREFIX}:velocidad:${HOY_ISO}`, () => fetchVelocidadVenta(HOY_ISO)),
+      ]);
+
+      const valorStock = catalogo.reduce(
+        (s, p) => s + (p.costoUnitario !== null ? p.stock * p.costoUnitario : 0),
+        0,
+      );
+
+      respuesta.kpi = { ...hastaHoy.kpi, valorStock, totalVentas: ventas.total };
+      respuesta.catalogo = catalogo;
+      respuesta.ventas = ventas;
+      respuesta.velocidad = velocidad;
+      respuesta.ventanaVelocidadDias = VENTANA_VELOCIDAD_DIAS;
+    }
+
+    return NextResponse.json(respuesta);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error desconocido';
     console.error('[distribuidora-data]', message);

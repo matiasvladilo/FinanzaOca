@@ -24,6 +24,13 @@ export interface ProductoDistribuidora {
   precioCompra: number | null;
 }
 
+/**
+ * La respuesta de /api/distribuidora-data tal como la ve ESTE panel, que
+ * siempre pide `incluirConectOca=1`. Sin ese parámetro la ruta no devuelve
+ * `catalogo`, `ventas`, `velocidad` ni `ventanaVelocidadDias` (el dashboard
+ * no los usa y no los paga), así que estos campos son obligatorios acá
+ * justamente porque el fetch de abajo los pide siempre.
+ */
 export interface DistribuidoraData {
   ok: boolean;
   kpi: {
@@ -138,7 +145,10 @@ function DistribuidoraContenido() {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ mesDesde, mesHasta });
+    // incluirConectOca=1: el panel sí necesita catálogo, ventas y velocidad.
+    // El dashboard no los pide — solo usa el gasto — y así no paga el costo
+    // de calcularlos (ver el comentario en la ruta).
+    const params = new URLSearchParams({ mesDesde, mesHasta, incluirConectOca: '1' });
     let cancelled = false;
     fetch(`/api/distribuidora-data?${params}`)
       .then(r => r.json())
