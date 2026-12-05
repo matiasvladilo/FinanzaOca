@@ -19,9 +19,23 @@ export interface ProductoDistribuidora {
   stock: number;
   precioVenta: number;
   trackStock: boolean;
+  /**
+   * Costo del último lote con saldo — lo que de verdad se pagó. null si el
+   * producto no tiene lote vivo (82 de 380 al escribir esto).
+   *
+   * El panel NO lee `precios_compra` de ConectOca, aunque exista: esa tabla la
+   * llena un scraper de precios online y su "proveedor" es dónde se encontró
+   * un precio publicado, no a quién le compra Distribuidora. Mostrarlo como
+   * proveedor inducía a error.
+   */
   costoUnitario: number | null;
-  proveedor: string | null;
-  precioCompra: number | null;
+  /**
+   * Costo del último lote, tenga saldo o no: lo que salió la última compra.
+   * Es el que usa la solapa Reposición — los productos más urgentes están en
+   * stock 0 y no tienen lote con saldo, así que `costoUnitario` los dejaría
+   * sin precio justo a ellos.
+   */
+  ultimoCosto: number | null;
 }
 
 /**

@@ -24,8 +24,9 @@ interface Fila {
   velocidad: number;
   diasRestantes: number | null;
   sugerido: number;
-  proveedor: string | null;
-  precioCompra: number | null;
+  /** Lo que salió la última compra de este producto. null si nunca se compró. */
+  ultimoCosto: number | null;
+  /** Lo que costaría pedir `sugerido` a ese último costo. */
   costoLinea: number | null;
 }
 
@@ -41,17 +42,6 @@ interface Fila {
 type FilaConMovimiento = Fila & { diasRestantes: number };
 const tieneMovimiento = (f: Fila): f is FilaConMovimiento => f.diasRestantes !== null;
 
-/**
- * Aplica el filtro de proveedor. Genérico para que lo usen por igual las dos
- * secciones ("Qué pedir" y "Sin movimiento") sin perder el estrechamiento de
- * `FilaConMovimiento` en la primera.
- */
-function filtrarPorProveedor<T extends { proveedor: string | null }>(filas: T[], filtro: string): T[] {
-  if (filtro === 'todos') return filas;
-  if (filtro === 'sin-proveedor') return filas.filter(f => !f.proveedor);
-  return filas.filter(f => f.proveedor === filtro);
-}
-
 export default function ReposicionTab({
   catalogo, velocidad, ventanaDias, loading,
 }: {
@@ -61,9 +51,8 @@ export default function ReposicionTab({
   loading: boolean;
 }) {
   const [diasCobertura, setDiasCobertura] = useState(DIAS_COBERTURA_DEFAULT);
-  const [proveedorFiltro, setProveedorFiltro] = useState('todos');
 
-  const { aPedir, sinMovimiento, proveedores } = useMemo(() => {
+  const { aPedir, sinMovimiento } = useMemo(() => {
     // Solo productos que se reponen: los de stock ilimitado o sin seguimiento
     // no tienen nada que pedir (ver trackStock en el API).
     const elegibles = catalogo.filter(p => p.trackStock);
@@ -78,9 +67,13 @@ export default function ReposicionTab({
         velocidad: v,
         diasRestantes,
         sugerido,
-        proveedor: p.proveedor,
-        precioCompra: p.precioCompra,
-        costoLinea: p.precioCompra !== null ? sugerido * p.precioCompra : null,
+        // `ultimoCosto`, no `costoUnitario`: acá interesa cuánto salió la
+        // última compra, no cuánto vale el stock en bodega. Los productos más
+        // urgentes están en cero y por definición no tienen lote con saldo —
+        // con `costoUnitario` las filas de arriba de la tabla salían todas
+        // sin precio, que es justo donde hace falta.
+        ultimoCosto: p.ultimoCosto,
+        costoLinea: p.ultimoCosto !== null ? sugerido * p.ultimoCosto : null,
       };
     });
 
@@ -91,23 +84,15 @@ export default function ReposicionTab({
       // Orden por urgencia: primero lo que se acaba antes.
       aPedir: conMovimiento.sort((a, b) => a.diasRestantes - b.diasRestantes),
       sinMovimiento: sin.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
-      // Proveedores de CUALQUIER producto elegible, no solo de los que tienen
-      // movimiento: ahora que "Sin movimiento" también respeta el filtro, un
-      // proveedor que solo tiene productos quietos igual da una vista útil, y
-      // antes no se podía ni elegir.
-      proveedores: [...new Set(filas.map(f => f.proveedor).filter((x): x is string => !!x))].sort(),
     };
   }, [catalogo, velocidad, diasCobertura]);
 
-  // El filtro de proveedor se aplica a las DOS secciones. Antes solo filtraba
-  // "Qué pedir": elegías un proveedor y abajo seguías viendo los productos sin
-  // movimiento de todos.
-  const visibles       = filtrarPorProveedor(aPedir, proveedorFiltro);
-  const sinMovVisibles = filtrarPorProveedor(sinMovimiento, proveedorFiltro);
+  const visibles       = aPedir;
+  const sinMovVisibles = sinMovimiento;
 
   const conSugerido = visibles.filter(f => f.sugerido > 0);
   const costoTotal  = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
-  const sinPrecio   = conSugerido.filter(f => f.costoLinea === null).length;
+  const sinCosto    = conSugerido.filter(f => f.costoLinea === null).length;
 
   if (loading) {
     return <div className="h-96 rounded-2xl animate-pulse" style={{ background: 'var(--border)' }} />;
@@ -130,23 +115,7 @@ export default function ReposicionTab({
             style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
         </div>
-        <div className="flex-1">
-          <label className="block text-[11px] font-medium uppercase tracking-wide mb-1"
-            style={{ color: 'var(--text-3)' }}>
-            Proveedor
-          </label>
-          <select
-            value={proveedorFiltro}
-            onChange={e => setProveedorFiltro(e.target.value)}
-            className="w-full sm:w-64 px-3 py-1.5 rounded-lg text-[13px] border"
-            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
-          >
-            <option value="todos">Todos</option>
-            <option value="sin-proveedor">Sin proveedor cargado</option>
-            {proveedores.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </div>
-        <p className="text-[11px] sm:text-right" style={{ color: 'var(--text-3)' }}>
+        <p className="text-[11px] flex-1 sm:text-right" style={{ color: 'var(--text-3)' }}>
           Stock de ahora y velocidad de los últimos {ventanaDias} días.<br />
           No responde al filtro de período de arriba.
         </p>
@@ -162,11 +131,12 @@ export default function ReposicionTab({
         <div>
           <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>Costo estimado</p>
           <p className="text-xl font-bold" style={{ color: 'var(--text)' }}>{fmtFull(costoTotal)}</p>
+          <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>al costo de la última compra de cada producto</p>
         </div>
-        {sinPrecio > 0 && (
+        {sinCosto > 0 && (
           <p className="text-[12px] flex items-center gap-1.5" style={{ color: 'var(--text-3)' }}>
             <AlertTriangle className="w-3.5 h-3.5" />
-            {sinPrecio} {sinPrecio === 1 ? 'producto queda' : 'productos quedan'} fuera del costo: sin precio de compra cargado
+            {sinCosto} {sinCosto === 1 ? 'producto queda' : 'productos quedan'} fuera del costo: nunca se registró una compra suya
           </p>
         )}
       </div>
@@ -178,11 +148,11 @@ export default function ReposicionTab({
         </h2>
         {visibles.length === 0 ? (
           <p className="text-center py-10 text-[13px]" style={{ color: 'var(--text-3)' }}>
-            Sin productos para este filtro
+            Sin productos con movimiento en el período
           </p>
         ) : (
           <div className="overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-[12px] min-w-[640px]">
+            <table className="w-full text-[12px] min-w-[600px]">
               <thead>
                 <tr className="uppercase text-[10px] tracking-wider border-b"
                   style={{ color: 'var(--text-3)', borderColor: 'var(--border)' }}>
@@ -191,7 +161,7 @@ export default function ReposicionTab({
                   <th className="text-right pb-2 font-semibold">Venta/día</th>
                   <th className="text-right pb-2 font-semibold">Días</th>
                   <th className="text-right pb-2 font-semibold">Pedir</th>
-                  <th className="text-left pb-2 font-semibold pl-4">Proveedor</th>
+                  <th className="text-right pb-2 font-semibold">Costo unit.</th>
                   <th className="text-right pb-2 font-semibold">Costo</th>
                 </tr>
               </thead>
@@ -210,8 +180,8 @@ export default function ReposicionTab({
                       <td className="py-2 text-right font-bold" style={{ color: 'var(--text)' }}>
                         {f.sugerido > 0 ? fmtNum(f.sugerido) : '—'}
                       </td>
-                      <td className="py-2 pl-4 truncate max-w-[180px]" style={{ color: 'var(--text-3)' }}>
-                        {f.proveedor ?? '—'}
+                      <td className="py-2 text-right" style={{ color: 'var(--text-3)' }}>
+                        {f.ultimoCosto !== null ? fmtFull(f.ultimoCosto) : '—'}
                       </td>
                       <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>
                         {f.costoLinea !== null && f.sugerido > 0 ? fmtFull(f.costoLinea) : '—'}

@@ -81,10 +81,10 @@ export interface ProductoDistribuidora {
   precioVenta: number;
   /** Si está en false el producto no se repone: no entra en la solapa Reposición. */
   trackStock: boolean;
-  /** Costo del último lote con saldo. null si el producto no tiene lote vivo. */
+  /** Costo del último lote CON SALDO. Valoriza lo que hay en bodega. */
   costoUnitario: number | null;
-  proveedor: string | null;
-  precioCompra: number | null;
+  /** Costo del último lote, tenga saldo o no: lo que salió la última compra. */
+  ultimoCosto: number | null;
 }
 
 /**
@@ -191,52 +191,57 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
   );
   if (idsDistribuidora.size === 0) return [];
 
-  // precios_compra no tiene columna `id` (sus columnas reales son business_id,
-  // product_id, proveedor, proveedor_nombre, precio_unidad, formato_unidades,
-  // formato, observado_en, url, recibido_en) — por eso se ordena por
-  // `observado_en` en vez de `id` como las otras tres tablas. Pedirle a
-  // PostgREST que ordene por una columna que no existe devuelve error y
-  // `traerTodo` corta en silencio con `[]`, dejando a los 387 productos sin
-  // proveedor ni precio de compra sin que ningún test lo note — por eso cada
-  // llamada pasa explícitamente la columna de orden de SU tabla, nunca un
-  // default asumido.
-  const [productos, lotes, precios] = await Promise.all([
+  // Cada llamada pasa explícitamente la columna de orden de SU tabla, nunca un
+  // default asumido: pedirle a PostgREST que ordene por una columna
+  // inexistente devuelve error y `traerTodo` cortaría en silencio con `[]`.
+  //
+  // Acá NO se lee `precios_compra`, y es deliberado. Esa tabla la llena un
+  // scraper de precios online (cada fila trae `url`, el proveedor viene como
+  // slug — alvi, jumbo, santa-isabel — y pisa lo que había en cada corrida).
+  // No es "a quién le compra Distribuidora": es dónde se encontró un precio
+  // publicado. Mostrarlo como proveedor inducía a error, así que los costos
+  // salen de `product_lots`, que es lo que de verdad se pagó.
+  //
+  // Se traen TODOS los lotes, no solo los que tienen saldo, porque de acá
+  // salen dos números que necesitan lotes distintos (ver más abajo).
+  const [productos, lotes] = await Promise.all([
     traerTodo('products', 'id, name, sku, stock, price, track_stock, unlimited_stock, category_id, archived_at',
       'id', q => q.is('archived_at', null)),
-    traerTodo('product_lots', 'id, product_id, costo_unitario, cantidad_restante, created_at',
-      'id', q => q.gt('cantidad_restante', 0)),
-    traerTodo('precios_compra', 'product_id, proveedor_nombre, proveedor, precio_unidad, observado_en', 'observado_en'),
+    traerTodo('product_lots', 'id, product_id, costo_unitario, cantidad_restante, created_at', 'id'),
   ]);
 
-  // product_id → costo del lote vivo más reciente. Desempate explícito ante
-  // fechas iguales: `>=` hace que gane la última fila recorrida, que por el
-  // ORDER BY id ascendente de traerTodo es la de mayor id — un criterio fijo,
-  // en vez de depender de qué tan bien se mezcló el array al armarlo.
-  const costoPorProducto = new Map<string, { costo: number; fecha: string }>();
+  // Dos costos, porque responden preguntas distintas y confundirlos daba un
+  // panel inútil justo donde más se lo necesita:
+  //
+  //   costoUnitario → el lote CON SALDO más reciente. Valoriza lo que hay en
+  //     bodega. Un lote agotado no vale nada porque ya no está.
+  //   ultimoCosto   → el lote más reciente, tenga saldo o no. Es "cuánto me
+  //     salió la última vez", y sirve para estimar lo que va a costar el
+  //     próximo pedido.
+  //
+  // La diferencia importa muchísimo: de los 49 productos en stock 0 — los más
+  // urgentes de reponer — NINGUNO tiene lote con saldo, por definición. Si el
+  // costo del pedido usara `costoUnitario`, las filas más urgentes de la tabla
+  // aparecerían todas sin precio. Con `ultimoCosto` se cubren 40 de esos 49, y
+  // la cobertura general sube de 298 a 361 de 379 productos.
+  //
+  // Desempate explícito ante fechas iguales: `>=` hace ganar a la última fila
+  // recorrida, que por el ORDER BY id ascendente de traerTodo es la de mayor
+  // id — un criterio fijo, en vez de depender del orden incidental del array.
+  const costoPorProducto  = new Map<string, { costo: number; fecha: string }>();
+  const ultimoPorProducto = new Map<string, { costo: number; fecha: string }>();
   for (const l of lotes) {
     const pid = String(l.product_id ?? '');
     const costo = Number(l.costo_unitario ?? 0);
     const fecha = String(l.created_at ?? '');
     if (!pid || !Number.isFinite(costo)) continue;
-    const previo = costoPorProducto.get(pid);
-    if (!previo || fecha >= previo.fecha) costoPorProducto.set(pid, { costo, fecha });
-  }
 
-  // product_id → precio de compra observado más recientemente. Mismo
-  // desempate explícito que arriba: `>=` hace ganar a la última fila
-  // recorrida (mayor orden en `observado_en` ascendente). En los datos reales
-  // no hay ties — 145 filas, 145 product_id distintos —, pero el criterio
-  // queda fijo igual en vez de depender del orden incidental del array.
-  const precioPorProducto = new Map<string, { proveedor: string | null; precio: number; fecha: string }>();
-  for (const p of precios) {
-    const pid = String(p.product_id ?? '');
-    const precio = Number(p.precio_unidad ?? 0);
-    const fecha = String(p.observado_en ?? '');
-    if (!pid || !Number.isFinite(precio) || precio <= 0) continue;
-    const previo = precioPorProducto.get(pid);
-    if (!previo || fecha >= previo.fecha) {
-      const nombre = String(p.proveedor_nombre ?? p.proveedor ?? '').trim();
-      precioPorProducto.set(pid, { proveedor: nombre || null, precio, fecha });
+    const previoUltimo = ultimoPorProducto.get(pid);
+    if (!previoUltimo || fecha >= previoUltimo.fecha) ultimoPorProducto.set(pid, { costo, fecha });
+
+    if (Number(l.cantidad_restante ?? 0) > 0) {
+      const previo = costoPorProducto.get(pid);
+      if (!previo || fecha >= previo.fecha) costoPorProducto.set(pid, { costo, fecha });
     }
   }
 
@@ -245,7 +250,7 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
     .map(p => {
       const id = String(p.id ?? '');
       const costo  = costoPorProducto.get(id);
-      const compra = precioPorProducto.get(id);
+      const ultimo = ultimoPorProducto.get(id);
       return {
         id,
         nombre: String(p.name ?? '(sin nombre)'),
@@ -254,8 +259,7 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
         precioVenta: Number(p.price ?? 0),
         trackStock: Boolean(p.track_stock) && !p.unlimited_stock,
         costoUnitario: costo ? costo.costo : null,
-        proveedor: compra ? compra.proveedor : null,
-        precioCompra: compra ? compra.precio : null,
+        ultimoCosto: ultimo ? ultimo.costo : null,
       };
     })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
