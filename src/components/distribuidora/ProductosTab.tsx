@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, AlertTriangle } from 'lucide-react';
 import type { ProductoDistribuidora } from '@/app/distribuidora/page';
 
 const fmtFull = (v: number) => `$${Math.round(v).toLocaleString('es-CL')}`;
@@ -21,6 +21,27 @@ export default function ProductosTab({
   loading: boolean;
 }) {
   const [busqueda, setBusqueda] = useState('');
+
+  /**
+   * Venta de productos que NO tienen fila en esta tabla.
+   *
+   * El catálogo filtra `archived_at is null`; la venta no filtra nada, porque
+   * la venta ocurrió — archivar un producto después no la borra. Resultado: la
+   * columna Ingresos suma menos que el KPI "Venta a los locales" y, sin esta
+   * nota, nada lo explicaba (en noviembre: 4 productos archivados, $43.105).
+   *
+   * No se tocan ni el KPI ni el catálogo: solo se dice en voz alta cuánto de
+   * la diferencia es esto. Se calcula sobre la venta completa del período, no
+   * sobre lo que haya filtrado la búsqueda.
+   */
+  const fueraDeCatalogo = useMemo(() => {
+    const enCatalogo = new Set(catalogo.map(p => p.id));
+    const huerfanas = ventas.filter(v => !enCatalogo.has(v.productId));
+    return {
+      productos: huerfanas.length,
+      ingresos: huerfanas.reduce((s, v) => s + v.ingresos, 0),
+    };
+  }, [catalogo, ventas]);
 
   const filas = useMemo(() => {
     const ventaPorId = new Map(ventas.map(v => [v.productId, v]));
@@ -58,6 +79,20 @@ export default function ProductosTab({
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
             Stock de ahora · ventas de {periodoLabel}
           </p>
+          {fueraDeCatalogo.productos > 0 && (
+            <p className="text-[11px] mt-1 flex items-start gap-1.5" style={{ color: 'var(--text-3)' }}>
+              <AlertTriangle className="w-3.5 h-3.5 mt-px flex-shrink-0" />
+              <span>
+                Además, {fueraDeCatalogo.productos}{' '}
+                {fueraDeCatalogo.productos === 1 ? 'producto' : 'productos'} con{' '}
+                {fmtFull(fueraDeCatalogo.ingresos)} de venta en el período ya no{' '}
+                {fueraDeCatalogo.productos === 1 ? 'está' : 'están'} en el catálogo
+                (archivados), así que no{' '}
+                {fueraDeCatalogo.productos === 1 ? 'tiene' : 'tienen'} fila acá. La venta
+                ocurrió y sigue contada en el KPI: por eso la columna Ingresos suma menos.
+              </span>
+            </p>
+          )}
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-3)' }} />
