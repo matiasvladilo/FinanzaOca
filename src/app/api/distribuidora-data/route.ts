@@ -156,22 +156,21 @@ async function traerTodo(
  * que informa.
  */
 async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
+  // Lanzar y no devolver `[]`: un catálogo vacío es un dato válido (lo cachea
+  // withCacheSWR y el panel lo muestra como hecho), y "ConectOca no está
+  // configurado" no es eso. Ver `sinRomper` en el GET.
   if (!process.env.SUPABASE_URL || !(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY)) {
-    return [];
-  }
-  const db = getSupabaseClient();
-
-  const { data: catData, error: catError } = await db
-    .from('categories')
-    .select('id, name, parent_id')
-    .eq('business_id', OCA_BUSINESS_ID);
-  if (catError) {
-    console.error('[distribuidora-data] categories error:', catError.message);
-    return [];
+    throw new Error('ConectOca no está configurado (faltan SUPABASE_URL / SUPABASE_*_KEY)');
   }
 
-  const categorias: CategoriaRaw[] = (catData ?? []).map(c => {
-    const r = c as Record<string, unknown>;
+  const { data: catData, error: catError } = await selectDeLaOca('categories', 'id, name, parent_id');
+  if (catError) throw new Error(`categories: ${catError.message}`);
+
+  // El cast es el mismo de `traerTodo`: con las columnas como string,
+  // PostgREST no puede inferir la forma de las filas y las tipa como
+  // GenericStringError[]. No hay `any` de por medio.
+  const filasCat = (catData ?? []) as unknown as Record<string, unknown>[];
+  const categorias: CategoriaRaw[] = filasCat.map(r => {
     return {
       id: String(r.id ?? ''),
       name: String(r.name ?? ''),
@@ -351,6 +350,43 @@ async function fetchVelocidadVenta(hoyISO: string): Promise<Record<string, numbe
   return velocidad;
 }
 
+/**
+ * Claves de los bloques de ConectOca que pueden fallar por separado. Viajan en
+ * `fallos` para que el panel distinga "falló" de "no hay nada".
+ */
+export type BloqueConectOca = 'catalogo' | 'ventas' | 'velocidad';
+
+/**
+ * Corre un bloque de ConectOca sin tumbar la respuesta entera, pero dejando
+ * constancia de que falló.
+ *
+ * El punto es que un fallo transitorio no se confunda nunca con "no hay
+ * datos". Antes, un 500 o un timeout de PostgREST en el primer request después
+ * de un arranque en frío terminaba en `catalogo: []`, que `withCacheSWR`
+ * guardaba 30 minutos y la respuesta servía con `ok: true`: el panel mostraba
+ * "Catálogo · 0 productos", "Valor del stock $0", Reposición vacía y una
+ * Diferencia roja igual a menos el gasto entero, todo presentado como hecho.
+ *
+ * Ahora los fetchers lanzan, así que `withCacheSWR` no llega a cachear el
+ * vacío (solo guarda lo que el fetcher devuelve), el fallback de acá vive un
+ * solo request, y la clave queda en `fallos` para que el panel lo diga.
+ */
+async function sinRomper<T>(
+  bloque: BloqueConectOca,
+  fallback: T,
+  fallos: BloqueConectOca[],
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(`[distribuidora-data] bloque "${bloque}" falló:`,
+      e instanceof Error ? e.message : String(e));
+    fallos.push(bloque);
+    return fallback;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
@@ -457,14 +493,21 @@ export async function GET(req: NextRequest) {
         hasta.toISOString().slice(0, 10),
       );
 
+      // Cada bloque falla por su cuenta: que ConectOca esté caído no tiene por
+      // qué tapar el gasto, que sale de la planilla. Lo que no puede pasar es
+      // que el fallo se vea igual que un período sin datos — de ahí `fallos`.
+      const fallos: BloqueConectOca[] = [];
       const [catalogo, ventas, velocidad] = await Promise.all([
         // Foto de AHORA, no del período: la clave no lleva el rango.
-        withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora()),
-        withCacheSWR(`${CACHE_PREFIX}:ventas:${desdeISO}:${hastaISO}`,
-          () => fetchVentasDistribuidora(desdeISO, hastaISO)),
+        sinRomper('catalogo', [] as ProductoDistribuidora[], fallos,
+          () => withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora())),
+        sinRomper('ventas', { total: 0, porLocal: {}, porProducto: [] } as VentasDistribuidora, fallos,
+          () => withCacheSWR(`${CACHE_PREFIX}:ventas:${desdeISO}:${hastaISO}`,
+            () => fetchVentasDistribuidora(desdeISO, hastaISO))),
         // Ventana fija de 30 días: la clave lleva el día de hoy para que se
         // renueve una vez por día y no en cada request.
-        withCacheSWR(`${CACHE_PREFIX}:velocidad:${HOY_ISO}`, () => fetchVelocidadVenta(HOY_ISO)),
+        sinRomper('velocidad', {} as Record<string, number>, fallos,
+          () => withCacheSWR(`${CACHE_PREFIX}:velocidad:${HOY_ISO}`, () => fetchVelocidadVenta(HOY_ISO))),
       ]);
 
       const valorStock = catalogo.reduce(
@@ -477,6 +520,7 @@ export async function GET(req: NextRequest) {
       respuesta.ventas = ventas;
       respuesta.velocidad = velocidad;
       respuesta.ventanaVelocidadDias = VENTANA_VELOCIDAD_DIAS;
+      respuesta.fallos = fallos;
     }
 
     return NextResponse.json(respuesta);

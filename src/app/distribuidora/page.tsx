@@ -6,7 +6,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend,
 } from 'recharts';
-import { Truck, TrendingUp, ShoppingCart, Boxes, Scale } from 'lucide-react';
+import { Truck, TrendingUp, ShoppingCart, Boxes, Scale, AlertTriangle } from 'lucide-react';
 import { MesPicker, defaultMesRange, mesKeyToLabel } from '@/components/ui/MesPicker';
 import ReposicionTab from '@/components/distribuidora/ReposicionTab';
 import ProductosTab from '@/components/distribuidora/ProductosTab';
@@ -51,8 +51,23 @@ export interface DistribuidoraData {
   };
   velocidad: Record<string, number>;
   ventanaVelocidadDias: number;
+  /**
+   * Bloques de ConectOca que no se pudieron leer en este request. Un bloque
+   * acá significa "no sabemos", no "está en cero": los números que dependen de
+   * él se muestran como desconocidos en vez de como dato. Ver `sinRomper` en
+   * la ruta.
+   */
+  fallos?: BloqueConectOca[];
   error?: string;
 }
+
+export type BloqueConectOca = 'catalogo' | 'ventas' | 'velocidad';
+
+const ETIQUETA_BLOQUE: Record<BloqueConectOca, string> = {
+  catalogo:  'el catálogo y el stock',
+  ventas:    'la venta a los locales',
+  velocidad: 'la velocidad de venta',
+};
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
 const fmt = (v: number) =>
@@ -102,6 +117,33 @@ function KPICard({ label, value, sub, icon: Icon, color, loading }: {
         {sub && !loading && (
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>{sub}</p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Aviso de que un bloque de ConectOca no se pudo leer.
+ *
+ * Existe para que un vacío por error no se vea igual que un vacío real: sin
+ * esto, un timeout de PostgREST dejaba "Catálogo · 0 productos" y "Valor del
+ * stock $0" en pantalla como si fueran el dato.
+ */
+function AvisoFallos({ fallos }: { fallos: BloqueConectOca[] }) {
+  if (fallos.length === 0) return null;
+  const lista = fallos.map(f => ETIQUETA_BLOQUE[f]).join(', ');
+  return (
+    <div className="rounded-2xl border p-4 flex items-start gap-3"
+      style={{ background: 'var(--card)', borderColor: '#F59E0B' }}>
+      <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" style={{ color: '#F59E0B' }} />
+      <div className="text-[13px]" style={{ color: 'var(--text-2)' }}>
+        <p className="font-semibold" style={{ color: 'var(--text)' }}>
+          No se pudo leer {lista} desde ConectOca.
+        </p>
+        <p className="text-[12px] mt-0.5" style={{ color: 'var(--text-3)' }}>
+          No es que esté en cero: no hay dato. Las compras a proveedores, que
+          salen de la planilla, sí son correctas. Probá recargar en un rato.
+        </p>
       </div>
     </div>
   );
@@ -163,6 +205,11 @@ function DistribuidoraContenido() {
   }, [mesDesde, mesHasta]);
 
   const kpi = data?.kpi;
+  // Un bloque fallado es "no sabemos": los KPIs que dependen de él muestran
+  // '—' en vez de el 0 que quedó en la respuesta.
+  const fallos = data?.fallos ?? [];
+  const falloCatalogo = fallos.includes('catalogo');
+  const falloVentas   = fallos.includes('ventas');
   const periodoLabel = mesDesde === mesHasta
     ? mesKeyToLabel(mesDesde)
     : `${mesKeyToLabel(mesDesde)} – ${mesKeyToLabel(mesHasta)}`;
@@ -210,6 +257,8 @@ function DistribuidoraContenido() {
         </div>
       )}
 
+      {!loading && <AvisoFallos fallos={fallos} />}
+
       {/* ── Solapas ─────────────────────────────────────────────────────────── */}
       <div className="flex items-center gap-1 p-1 rounded-xl w-fit"
         style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
@@ -234,8 +283,8 @@ function DistribuidoraContenido() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <KPICard
               label="Venta a los locales"
-              value={kpi ? fmt(kpi.totalVentas) : '—'}
-              sub="Intercompañía: no suma al grupo"
+              value={kpi && !falloVentas ? fmt(kpi.totalVentas) : '—'}
+              sub={falloVentas ? 'Sin dato: falló ConectOca' : 'Intercompañía: no suma al grupo'}
               icon={TrendingUp} color="bg-cyan-600" loading={loading}
             />
             <KPICard
@@ -244,18 +293,28 @@ function DistribuidoraContenido() {
               sub={kpi ? `${kpi.totalFacturas} facturas` : undefined}
               icon={ShoppingCart} color="bg-orange-500" loading={loading}
             />
+            {/* Sin la venta, la Diferencia sería "menos el gasto entero" en
+                rojo — un número inventado. Mejor decir que no se sabe. */}
             <KPICard
               label="Diferencia"
-              value={kpi ? fmt(diferencia) : '—'}
-              sub="Vende a costo: debería ser cercana a cero"
+              value={kpi && !falloVentas ? fmt(diferencia) : '—'}
+              sub={falloVentas
+                ? 'Sin dato: falta la venta'
+                : 'Vende a costo: debería ser cercana a cero'}
               icon={Scale}
-              color={Math.abs(diferencia) > (kpi?.totalVentas ?? 0) * 0.1 ? 'bg-red-500' : 'bg-emerald-500'}
+              color={falloVentas
+                ? 'bg-slate-400'
+                : Math.abs(diferencia) > (kpi?.totalVentas ?? 0) * 0.1 ? 'bg-red-500' : 'bg-emerald-500'}
               loading={loading}
             />
             <KPICard
               label="Valor del stock"
-              value={kpi ? fmt(kpi.valorStock) : '—'}
-              sub={data ? `${data.catalogo.filter(p => p.costoUnitario !== null).length} de ${data.catalogo.length} productos valorizados` : undefined}
+              value={kpi && !falloCatalogo ? fmt(kpi.valorStock) : '—'}
+              sub={falloCatalogo
+                ? 'Sin dato: falló ConectOca'
+                : data
+                  ? `${data.catalogo.filter(p => p.costoUnitario !== null).length} de ${data.catalogo.length} productos valorizados`
+                  : undefined}
               icon={Boxes} color="bg-blue-500" loading={loading}
             />
           </div>
@@ -291,8 +350,10 @@ function DistribuidoraContenido() {
                 Venta por local · {periodoLabel}
               </h2>
               {loading ? <div className="h-44 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
-                : !data || Object.keys(data.ventas.porLocal).length === 0
-                  ? <p className="text-center py-10 text-[13px]" style={{ color: 'var(--text-3)' }}>Sin ventas en el período</p>
+                : !data || falloVentas || Object.keys(data.ventas.porLocal).length === 0
+                  ? <p className="text-center py-10 text-[13px]" style={{ color: 'var(--text-3)' }}>
+                      {falloVentas ? 'No se pudo leer la venta desde ConectOca' : 'Sin ventas en el período'}
+                    </p>
                   : (
                     <div className="space-y-2">
                       {Object.entries(data.ventas.porLocal)
@@ -330,7 +391,11 @@ function DistribuidoraContenido() {
         </>
       )}
 
-      {tab === 'reposicion' && (
+      {/* Las dos solapas se arman sobre el catálogo: si no se pudo leer, no
+          hay nada honesto que mostrar — una tabla vacía diría "no hay que
+          pedir nada", que es lo contrario de "no sabemos". El aviso de arriba
+          ya explica qué pasó. */}
+      {tab === 'reposicion' && !falloCatalogo && (
         <ReposicionTab
           catalogo={data?.catalogo ?? []}
           velocidad={data?.velocidad ?? {}}
@@ -339,7 +404,7 @@ function DistribuidoraContenido() {
         />
       )}
 
-      {tab === 'productos' && (
+      {tab === 'productos' && !falloCatalogo && (
         <ProductosTab
           catalogo={data?.catalogo ?? []}
           ventas={data?.ventas.porProducto ?? []}
