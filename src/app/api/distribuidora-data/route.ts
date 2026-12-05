@@ -83,7 +83,27 @@ export interface ProductoDistribuidora {
   precioCompra: number | null;
 }
 
-type SupabaseQueryBuilder = ReturnType<ReturnType<typeof getSupabaseClient>['from']>;
+/**
+ * El SELECT base de cualquier tabla de ConectOca: todas las consultas de este
+ * módulo son de solo lectura y van acotadas al business_id de La Oca.
+ */
+function selectDeLaOca(tabla: string, columnas: string) {
+  return getSupabaseClient().from(tabla).select(columnas).eq('business_id', OCA_BUSINESS_ID);
+}
+
+/**
+ * El builder que devuelve `.select()`, no el que devuelve `.from()`.
+ *
+ * `from()` da un PostgrestQueryBuilder (select/insert/update/delete); recién
+ * `select()` da el PostgrestFilterBuilder, que es el que tiene `.eq()`,
+ * `.is()`, `.gt()` y, por herencia del transform builder, `.order()` y
+ * `.range()`. Tipar el callback `filtrar` con el primero obligaba a castear en
+ * cada llamada y dejaba `.order().range()` fuera del chequeo de tipos. Se
+ * deriva de `selectDeLaOca` y no de `SupabaseClient['from']` a mano porque los
+ * genéricos del builder se resuelven distinto según cómo se lo llame, y solo
+ * el tipo de la expresión real calza con lo que recibe el callback.
+ */
+type SupabaseFilterBuilder = ReturnType<typeof selectDeLaOca>;
 
 /**
  * Trae todas las páginas de una tabla de Supabase.
@@ -104,25 +124,22 @@ async function traerTodo(
   tabla: string,
   columnas: string,
   ordenarPor: string,
-  filtrar?: (q: SupabaseQueryBuilder) => SupabaseQueryBuilder,
+  filtrar?: (q: SupabaseFilterBuilder) => SupabaseFilterBuilder,
 ): Promise<Record<string, unknown>[]> {
-  const db = getSupabaseClient();
   const filas: Record<string, unknown>[] = [];
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {
-    let q = db.from(tabla).select(columnas).eq('business_id', OCA_BUSINESS_ID) as SupabaseQueryBuilder;
-    if (filtrar) q = filtrar(q);
-    const { data, error } = await (q as unknown as {
-      order: (c: string, o: { ascending: boolean }) => {
-        range: (a: number, b: number) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
-      };
-    }).order(ordenarPor, { ascending: true }).range(from, from + PAGE - 1);
+    const base = selectDeLaOca(tabla, columnas);
+    const q = filtrar ? filtrar(base) : base;
+    const { data, error } = await q.order(ordenarPor, { ascending: true }).range(from, from + PAGE - 1);
+    // Un error de PostgREST NO se puede devolver como `[]`: aguas arriba se
+    // cachea 30 minutos y se muestra como "no hay datos". Se lanza para que
+    // la ruta lo reporte como un fallo y no lo guarde (ver `sinRomper`).
     if (error) {
-      console.error(`[distribuidora-data] ${tabla} error:`, error.message);
-      break;
+      throw new Error(`${tabla}: ${error.message}`);
     }
     if (!data?.length) break;
-    filas.push(...data);
+    filas.push(...(data as unknown as Record<string, unknown>[]));
     if (data.length < PAGE) break;
   }
   return filas;
@@ -178,9 +195,9 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
   // default asumido.
   const [productos, lotes, precios] = await Promise.all([
     traerTodo('products', 'id, name, sku, stock, price, track_stock, unlimited_stock, category_id, archived_at',
-      'id', q => q.is('archived_at', null) as SupabaseQueryBuilder),
+      'id', q => q.is('archived_at', null)),
     traerTodo('product_lots', 'id, product_id, costo_unitario, cantidad_restante, created_at',
-      'id', q => q.gt('cantidad_restante', 0) as SupabaseQueryBuilder),
+      'id', q => q.gt('cantidad_restante', 0)),
     traerTodo('precios_compra', 'product_id, proveedor_nombre, proveedor, precio_unidad, observado_en', 'observado_en'),
   ]);
 

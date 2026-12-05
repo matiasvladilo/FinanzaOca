@@ -292,7 +292,11 @@ export default function DashboardPage() {
     const gastosPorMes = gastosPorMesActivo;
 
     const registrosDiarios = vData?.registrosDiariosGastos ?? [];
-    const gastosPorSucursal: Record<string, { gastos: number }> = {};
+    // `referencial` es el gasto que se muestra pero NO suma al total del grupo
+    // (todo Distribuidora, y la parte de Producción que ya anotó el local).
+    // Misma forma que la prop de ResumenSucursales y que la declaración de
+    // `computedDateRange`.
+    const gastosPorSucursal: Record<string, { gastos: number; referencial?: number }> = {};
     // Cuánto de ese gasto fue comprarle pan a Producción. Alimenta el toggle
     if (mesFiltro && registrosDiarios.length > 0) {
       // registrosDiariosGastos viene sin filtrar del server — cortar "hasta

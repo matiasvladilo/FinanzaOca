@@ -29,6 +29,18 @@ interface Fila {
   costoLinea: number | null;
 }
 
+/**
+ * Una fila con velocidad de venta: `diasRestantes` ya no es null.
+ *
+ * El type guard existe para que el compilador sepa lo que el código ya
+ * garantiza — `aPedir` se arma filtrando las filas sin proyección —, en vez de
+ * taparlo con `!` en cada uso. `filas.filter(tieneMovimiento)` devuelve
+ * `FilaConMovimiento[]`, así que ordenar y comparar por `diasRestantes` no
+ * necesita ningún chequeo extra.
+ */
+type FilaConMovimiento = Fila & { diasRestantes: number };
+const tieneMovimiento = (f: Fila): f is FilaConMovimiento => f.diasRestantes !== null;
+
 export default function ReposicionTab({
   catalogo, velocidad, ventanaDias, loading,
 }: {
@@ -61,8 +73,8 @@ export default function ReposicionTab({
       };
     });
 
-    const conMovimiento = filas.filter(f => f.diasRestantes !== null);
-    const sin = filas.filter(f => f.diasRestantes === null);
+    const conMovimiento = filas.filter(tieneMovimiento);
+    const sin = filas.filter(f => !tieneMovimiento(f));
 
     return {
       // Orden por urgencia: primero lo que se acaba antes.
@@ -179,7 +191,7 @@ export default function ReposicionTab({
                       <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>{fmtNum(f.velocidad)}</td>
                       <td className="py-2 text-right font-semibold"
                         style={{ color: urgente ? '#EF4444' : 'var(--text-2)' }}>
-                        {f.diasRestantes !== null ? fmtNum(f.diasRestantes) : '—'}
+                        {fmtNum(f.diasRestantes)}
                       </td>
                       <td className="py-2 text-right font-bold" style={{ color: 'var(--text)' }}>
                         {f.sugerido > 0 ? fmtNum(f.sugerido) : '—'}
