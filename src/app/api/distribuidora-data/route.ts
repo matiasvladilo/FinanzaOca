@@ -24,6 +24,10 @@
  * Query params (modo fecha, tienen prioridad):
  *   fechaDesde → "YYYY-MM-DD"
  *   fechaHasta → "YYYY-MM-DD"
+ * Query params (bloques opcionales):
+ *   incluirConectOca → "1" agrega catalogo, ventas, velocidad,
+ *     ventanaVelocidadDias, kpi.valorStock, kpi.totalVentas y `fallos`. Lo
+ *     manda el panel; el dashboard no, porque solo usa el gasto.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -116,9 +120,13 @@ type SupabaseFilterBuilder = ReturnType<typeof selectDeLaOca>;
  * `ordenarPor` tiene que ser una columna que exista EN ESA tabla —
  * `products`, `product_lots` y `categories` tienen `id`, pero
  * `precios_compra` no, así que para esa se ordena por `observado_en`. Pedirle
- * a PostgREST que ordene por una columna inexistente devuelve error, y el
- * `break` de abajo lo deja en silencio como `[]` — por eso quien llama tiene
- * que pasar la columna correcta a propósito, no asumir `id` por default.
+ * a PostgREST que ordene por una columna inexistente devuelve error — por eso
+ * quien llama tiene que pasar la columna correcta a propósito, no asumir `id`
+ * por default.
+ *
+ * Cualquier error lanza. Devolverlo como `[]` era peor que inútil: aguas
+ * arriba se cacheaba 30 minutos y se mostraba como "no hay datos" (ver
+ * `sinRomper`).
  */
 async function traerTodo(
   tabla: string,
