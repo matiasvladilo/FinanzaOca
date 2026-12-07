@@ -75,8 +75,14 @@ export interface DistribuidoraData {
   ventanaVelocidadDias: number;
   /** Filas de la planilla cuyo código no corresponde a ningún producto. */
   proveedoresSinMatch: number;
-  /** Filas de la planilla con algo escrito pero sin código o sin proveedor. */
-  proveedoresFilasInvalidas: number;
+  /** Filas con proveedor y SIN código: dato roto, hay que avisarlo. */
+  proveedoresFilasSinCodigo: number;
+  /**
+   * Filas con código y sin proveedor todavía. NO es un error: la planilla se
+   * entrega pre-cargada con los 379 productos, así que el día 1 son 379 y van
+   * bajando a medida que el usuario carga.
+   */
+  proveedoresFilasSinProveedor: number;
   /**
    * Bloques de ConectOca que no se pudieron leer en este request. Un bloque
    * acá significa "no sabemos", no "está en cero": los números que dependen de
@@ -432,7 +438,8 @@ function DistribuidoraContenido() {
           velocidad={data?.velocidad ?? {}}
           ventanaDias={data?.ventanaVelocidadDias ?? 30}
           sinMatch={data?.proveedoresSinMatch ?? 0}
-          filasInvalidas={data?.proveedoresFilasInvalidas ?? 0}
+          filasSinCodigo={data?.proveedoresFilasSinCodigo ?? 0}
+          filasSinProveedor={data?.proveedoresFilasSinProveedor ?? 0}
           loading={loading}
         />
       )}
