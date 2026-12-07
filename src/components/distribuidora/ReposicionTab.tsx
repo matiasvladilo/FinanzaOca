@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
 import type { ProductoDistribuidora } from '@/app/distribuidora/page';
 import {
@@ -12,7 +12,7 @@ import {
   costoUnitarioMostrado,
   filtrarPorCategoriaYProveedor,
 } from '@/lib/data/reposicion';
-import type { ProveedorPrecio } from '@/lib/data/proveedores';
+import { claveProveedor, type ProveedorPrecio } from '@/lib/data/proveedores';
 
 const fmtFull = (v: number) => `$${Math.round(v).toLocaleString('es-CL')}`;
 const fmtNum = (v: number) =>
@@ -52,15 +52,20 @@ type FilaConMovimiento = Fila & { diasRestantes: number };
 const tieneMovimiento = (f: Fila): f is FilaConMovimiento => f.diasRestantes !== null;
 
 export default function ReposicionTab({
-  catalogo, velocidad, ventanaDias, sinMatch, filasInvalidas, loading,
+  catalogo, velocidad, ventanaDias, sinMatch, filasSinCodigo, filasSinProveedor, loading,
 }: {
   catalogo: ProductoDistribuidora[];
   velocidad: Record<string, number>;
   ventanaDias: number;
   /** Filas de la planilla cuyo código no corresponde a ningún producto. */
   sinMatch: number;
-  /** Filas de la planilla con algo escrito pero sin código o sin proveedor. */
-  filasInvalidas: number;
+  /** Filas con proveedor y SIN código: dato roto, se avisa como problema. */
+  filasSinCodigo: number;
+  /**
+   * Filas con código y sin proveedor todavía. NO es un error: la planilla viene
+   * pre-cargada con los 379 productos y el usuario completa de a uno.
+   */
+  filasSinProveedor: number;
   loading: boolean;
 }) {
   const [diasCobertura, setDiasCobertura]   = useState(DIAS_COBERTURA_DEFAULT);
@@ -110,22 +115,55 @@ export default function ReposicionTab({
     };
   }, [catalogo, velocidad, diasCobertura]);
 
+  // Si el proveedor elegido desaparece de la lista (se borró su fila de la
+  // planilla y venció el caché), el `select` se dibujaría en "Todos" mientras
+  // el estado sigue en el proveedor viejo: las dos secciones quedarían vacías
+  // sin ninguna explicación. Se vuelve a "Todos" de verdad.
+  useEffect(() => {
+    if (proveedorFiltro === TODOS_LOS_PROVEEDORES || proveedorFiltro === SIN_PROVEEDOR) return;
+    const clave = claveProveedor(proveedorFiltro);
+    if (!proveedores.some(p => claveProveedor(p) === clave)) {
+      setProveedorFiltro(TODOS_LOS_PROVEEDORES);
+    }
+  }, [proveedores, proveedorFiltro]);
+
   // Los filtros aplican a las DOS secciones: elegir un proveedor y seguir
   // viendo abajo los productos sin movimiento de todos sería desconcertante.
   const visibles       = filtrarPorCategoriaYProveedor(aPedir, categoriaFiltro, proveedorFiltro);
   const sinMovVisibles = filtrarPorCategoriaYProveedor(sinMovimiento, categoriaFiltro, proveedorFiltro);
 
-  // El costo depende del filtro de proveedor, así que se resuelve acá y no en
-  // el useMemo de arriba: cambiar de proveedor cambia el precio de cada línea
-  // sin que cambie el catálogo.
-  const conSugerido = visibles
-    .filter(f => f.sugerido > 0)
-    .map(f => {
-      const { costo, etiqueta } = costoUnitarioMostrado(f.proveedores, f.ultimoCosto, proveedorFiltro);
-      return { ...f, costoUnit: costo, etiquetaCosto: etiqueta, costoLinea: costo !== null ? f.sugerido * costo : null };
-    });
+  // UN SOLO recorrido que alimenta al resumen y a la tabla. Antes el costo por
+  // línea se calculaba dos veces con el mismo código duplicado, y la garantía
+  // de que "el total suma las mismas celdas que muestra la tabla" descansaba en
+  // que nadie tocara una de las dos copias.
+  //
+  // Se resuelve acá y no en el useMemo de arriba porque depende del filtro de
+  // proveedor: cambiar de proveedor cambia el precio de cada línea sin que
+  // cambie el catálogo.
+  const filasConCosto = visibles.map(f => {
+    const { costo, etiqueta } = costoUnitarioMostrado(f.proveedores, f.ultimoCosto, proveedorFiltro);
+    return {
+      ...f,
+      costoUnit: costo,
+      etiquetaCosto: etiqueta,
+      costoLinea: costo !== null ? f.sugerido * costo : null,
+    };
+  });
+
+  // El resumen cuenta solo lo que de verdad hay que pedir; la tabla muestra
+  // todo lo visible, incluidas las filas con sugerido 0.
+  const conSugerido = filasConCosto.filter(f => f.sugerido > 0);
   const costoTotal = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
   const sinCosto   = conSugerido.filter(f => f.costoLinea === null).length;
+
+  // Por qué un producto queda fuera del costo depende del filtro, y decirlo mal
+  // manda al usuario a buscar el problema donde no está: con un proveedor
+  // elegido, el costo falta porque no se cargó SU precio en la planilla —a dos
+  // columnas de donde estaba mirando—, no porque nunca se le haya comprado.
+  const motivoSinCosto =
+    proveedorFiltro === TODOS_LOS_PROVEEDORES || proveedorFiltro === SIN_PROVEEDOR
+      ? 'nunca se registró una compra suya'
+      : `no se cargó su precio para ${proveedorFiltro} en la planilla`;
 
   // El subtítulo del total tiene que decir de dónde sale la plata, y eso
   // cambia con el filtro de proveedor: con uno elegido es su precio; con
@@ -199,7 +237,10 @@ export default function ReposicionTab({
         </p>
       </div>
 
-      {(sinMatch > 0 || filasInvalidas > 0) && (
+      {/* Problemas de datos: solo lo que de verdad está roto lleva el triángulo.
+          Las filas que todavía no tienen proveedor se informan abajo, sin
+          alarma: son el estado normal de la carga, no un error. */}
+      {(sinMatch > 0 || filasSinCodigo > 0) && (
         <p className="text-[12px] flex items-center gap-1.5 px-1" style={{ color: 'var(--text-3)' }}>
           <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
           {sinMatch > 0 && (
@@ -208,11 +249,19 @@ export default function ReposicionTab({
               {sinMatch === 1 ? ' no coincide' : ' no coinciden'} con ningún producto.
             </span>
           )}
-          {filasInvalidas > 0 && (
+          {filasSinCodigo > 0 && (
             <span>
-              {filasInvalidas} {filasInvalidas === 1 ? 'fila' : 'filas'} sin código o sin proveedor.
+              {filasSinCodigo} {filasSinCodigo === 1 ? 'fila tiene' : 'filas tienen'} proveedor
+              pero no código de producto.
             </span>
           )}
+        </p>
+      )}
+
+      {filasSinProveedor > 0 && (
+        <p className="text-[12px] px-1" style={{ color: 'var(--text-3)' }}>
+          {filasSinProveedor} {filasSinProveedor === 1 ? 'fila' : 'filas'} de la planilla
+          {filasSinProveedor === 1 ? ' espera' : ' esperan'} que se les cargue el proveedor.
         </p>
       )}
 
@@ -231,7 +280,7 @@ export default function ReposicionTab({
         {sinCosto > 0 && (
           <p className="text-[12px] flex items-center gap-1.5" style={{ color: 'var(--text-3)' }}>
             <AlertTriangle className="w-3.5 h-3.5" />
-            {sinCosto} {sinCosto === 1 ? 'producto queda' : 'productos quedan'} fuera del costo: nunca se registró una compra suya
+            {sinCosto} {sinCosto === 1 ? 'producto queda' : 'productos quedan'} fuera del costo: {motivoSinCosto}
           </p>
         )}
       </div>
@@ -261,14 +310,14 @@ export default function ReposicionTab({
                 </tr>
               </thead>
               <tbody>
-                {/* `conCosto` y no `visibles`: el costo de cada línea depende
-                    del proveedor elegido, así que se resuelve antes de pintar.
+                {/* `filasConCosto` y no `visibles`: el costo de cada línea
+                    depende del proveedor elegido y se resuelve UNA sola vez,
+                    arriba, en el mismo recorrido del que sale el total del
+                    resumen — así la cifra de arriba suma exactamente estas
+                    celdas y no una copia del cálculo que podría divergir.
                     Incluye también las filas con sugerido 0, para que la tabla
                     siga mostrando todo lo visible y no solo lo que se pide. */}
-                {visibles.map(fv => {
-                  const { costo, etiqueta } = costoUnitarioMostrado(fv.proveedores, fv.ultimoCosto, proveedorFiltro);
-                  const f = { ...fv, costoUnit: costo, etiquetaCosto: etiqueta,
-                              costoLinea: costo !== null ? fv.sugerido * costo : null };
+                {filasConCosto.map(f => {
                   const urgente = f.diasRestantes <= diasCobertura;
                   return (
                     <tr key={f.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
