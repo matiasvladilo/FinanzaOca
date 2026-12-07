@@ -182,4 +182,15 @@ describe('costoUnitarioMostrado', () => {
   test('con el filtro "sin proveedor" cae al último costo', () => {
     expect(costoUnitarioMostrado([], 5000, SIN_PROVEEDOR)).toEqual({ costo: 5000, etiqueta: null });
   });
+
+  test('encuentra el más barato aunque esté desordenado (no en la primera posición)', () => {
+    // Si alguien rompe la implementación y vuelve a usar [0], este test falla.
+    const desordenados = [
+      { proveedor: 'Caro', precio: 15000 },
+      { proveedor: 'BaratoAquí', precio: 1000 },
+      { proveedor: 'Intermedio', precio: 8000 },
+    ];
+    expect(costoUnitarioMostrado(desordenados, 5000, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: 1000, etiqueta: 'BaratoAquí' });
+  });
 });

@@ -12,6 +12,8 @@
  * mockear Supabase ni Google Sheets.
  */
 
+import type { ProveedorPrecio } from '@/lib/data/proveedores';
+
 /** Ventana hacia atrás con la que se mide la velocidad de venta, en días. */
 export const VENTANA_VELOCIDAD_DIAS = 30;
 
@@ -66,8 +68,6 @@ export function calcularReposicion(
   };
 }
 
-import type { ProveedorPrecio } from '@/lib/data/proveedores';
-
 /** Valores especiales de los filtros de la solapa Reposición. */
 export const TODAS_LAS_CATEGORIAS = 'todas';
 export const TODOS_LOS_PROVEEDORES = 'todos';
@@ -112,8 +112,10 @@ export function costoUnitarioMostrado(
 
   const conPrecio = proveedores.filter(p => p.precio !== null);
   if (conPrecio.length > 0) {
-    // `cruzarProveedores` ya los dejó ordenados de más barato a más caro.
-    const barato = conPrecio[0];
+    // Encuentra el mínimo precio sin depender del orden de entrada.
+    const barato = conPrecio.reduce((min, actual) =>
+      (actual.precio ?? Infinity) < (min.precio ?? Infinity) ? actual : min
+    );
     return { costo: barato.precio, etiqueta: barato.proveedor };
   }
 
