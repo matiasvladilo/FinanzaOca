@@ -126,6 +126,17 @@ describe('filtrarPorCategoriaYProveedor', () => {
       .every(f => f.categoria === 'Abarrotes')).toBe(true);
   });
 
+  test('el filtro no distingue mayúsculas: "ALVI" trae los de "Alvi"', () => {
+    // Es tipeo humano en una planilla. Si el filtro comparara por igualdad de
+    // texto, el pedido a ese proveedor saldría incompleto en silencio.
+    expect(filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, 'ALVI'))
+      .toHaveLength(3);
+    expect(filtrarPorCategoriaYProveedor(
+      [fila('Abarrotes', [{ proveedor: 'ALVI', precio: 100 }])],
+      TODAS_LAS_CATEGORIAS, 'Alvi',
+    )).toHaveLength(1);
+  });
+
   test('un proveedor que nadie tiene devuelve lista vacía, no todo', () => {
     expect(filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, 'Inexistente')).toEqual([]);
   });
@@ -150,6 +161,26 @@ describe('costoUnitarioMostrado', () => {
   test('sin filtro usa el más barato y dice de quién es', () => {
     expect(costoUnitarioMostrado(dos, 5000, TODOS_LOS_PROVEEDORES))
       .toEqual({ costo: 8700, etiqueta: 'Don Joaquín' });
+  });
+
+  test('con un solo proveedor cargado no se lo anuncia como el más barato', () => {
+    // El spec pide la etiqueta cuando el producto tiene MÁS de un proveedor:
+    // con uno solo no hubo ninguna comparación que anunciar.
+    expect(costoUnitarioMostrado([{ proveedor: 'Alvi', precio: 9000 }], 5000, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: 9000, etiqueta: null });
+  });
+
+  test('con dos proveedores pero uno sin precio sí se marca al más barato', () => {
+    // Hay dos cargados, así que la comparación existe: el que tiene precio es
+    // la única opción costeable y conviene decir de quién es.
+    expect(costoUnitarioMostrado(
+      [{ proveedor: 'Alvi', precio: 9000 }, { proveedor: 'SinPrecio', precio: null }],
+      5000, TODOS_LOS_PROVEEDORES,
+    )).toEqual({ costo: 9000, etiqueta: 'Alvi' });
+  });
+
+  test('el proveedor elegido se compara sin distinguir mayúsculas', () => {
+    expect(costoUnitarioMostrado(dos, 5000, 'alvi')).toEqual({ costo: 9000, etiqueta: null });
   });
 
   test('sin filtro y sin proveedores cae al último costo pagado', () => {

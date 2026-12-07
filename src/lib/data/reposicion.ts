@@ -12,7 +12,7 @@
  * mockear Supabase ni Google Sheets.
  */
 
-import type { ProveedorPrecio } from '@/lib/data/proveedores';
+import { claveProveedor, type ProveedorPrecio } from '@/lib/data/proveedores';
 
 /** Ventana hacia atrás con la que se mide la velocidad de venta, en días. */
 export const VENTANA_VELOCIDAD_DIAS = 30;
@@ -76,15 +76,20 @@ export const SIN_PROVEEDOR = 'sin-proveedor';
 /**
  * Aplica los dos filtros de la solapa. Genérico para que lo usen por igual las
  * secciones "Qué pedir" y "Sin movimiento" sin perder el tipo de cada una.
+ *
+ * El proveedor se compara por `claveProveedor` y no por igualdad de texto: así
+ * "Alvi" y "ALVI" son el mismo proveedor acá y en el combo, y elegir uno no
+ * deja productos afuera del pedido en silencio.
  */
 export function filtrarPorCategoriaYProveedor<
   T extends { categoria: string | null; proveedores: ProveedorPrecio[] },
 >(filas: T[], categoria: string, proveedor: string): T[] {
+  const clave = claveProveedor(proveedor);
   return filas.filter(f => {
     if (categoria !== TODAS_LAS_CATEGORIAS && f.categoria !== categoria) return false;
     if (proveedor === TODOS_LOS_PROVEEDORES) return true;
     if (proveedor === SIN_PROVEEDOR) return f.proveedores.length === 0;
-    return f.proveedores.some(p => p.proveedor === proveedor);
+    return f.proveedores.some(p => claveProveedor(p.proveedor) === clave);
   });
 }
 
@@ -99,6 +104,11 @@ export function filtrarPorCategoriaYProveedor<
  * Devuelve `costo: null` cuando no hay un precio honesto que mostrar, en vez de
  * caer a otro número: si elegiste pedirle a Alvi y no cargaste cuánto te sale
  * en Alvi, el precio de otro proveedor no responde esa pregunta.
+ *
+ * `etiqueta` solo viene cuando el producto tiene MÁS DE UN proveedor cargado,
+ * que es cuando la comparación "el más barato" existió de verdad. Con un solo
+ * proveedor, anunciarlo como el más barato sería anunciar una comparación que
+ * nunca se hizo.
  */
 export function costoUnitarioMostrado(
   proveedores: ProveedorPrecio[],
@@ -106,7 +116,8 @@ export function costoUnitarioMostrado(
   proveedorFiltro: string,
 ): { costo: number | null; etiqueta: string | null } {
   if (proveedorFiltro !== TODOS_LOS_PROVEEDORES && proveedorFiltro !== SIN_PROVEEDOR) {
-    const elegido = proveedores.find(p => p.proveedor === proveedorFiltro);
+    const clave = claveProveedor(proveedorFiltro);
+    const elegido = proveedores.find(p => claveProveedor(p.proveedor) === clave);
     return { costo: elegido?.precio ?? null, etiqueta: null };
   }
 
@@ -116,7 +127,7 @@ export function costoUnitarioMostrado(
     const barato = conPrecio.reduce((min, actual) =>
       (actual.precio ?? Infinity) < (min.precio ?? Infinity) ? actual : min
     );
-    return { costo: barato.precio, etiqueta: barato.proveedor };
+    return { costo: barato.precio, etiqueta: proveedores.length > 1 ? barato.proveedor : null };
   }
 
   return { costo: ultimoCosto, etiqueta: null };
