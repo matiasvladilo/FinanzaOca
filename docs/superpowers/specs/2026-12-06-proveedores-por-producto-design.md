@@ -43,7 +43,8 @@ que vivir en otro lado.
    conviene comprar, y el usuario quiere controlarlo porque los precios cambian.
 4. **Los proveedores no son una lista fija.** Lo que se escriba en la columna es
    un proveedor; uno nuevo aparece solo en el filtro.
-5. **La unión con ConectOca es por código (SKU), no por nombre.** Ver abajo.
+5. **La unión con ConectOca es por el identificador interno del producto, no por
+   nombre ni por SKU.** Ver abajo.
 6. **La app sigue siendo de solo lectura.** No escribe en la planilla ni en
    ConectOca. Editar desde la pantalla queda como paso siguiente, con su propio
    spec; cuando llegue, escribirá en esta misma planilla —no en ConectOca—, así
@@ -56,28 +57,46 @@ Pestaña **`Proveedores`** en la planilla de Distribuidora, con estas columnas:
 
 | Producto | Código | Proveedor | Precio |
 |---|---|---|---|
-| Coca cola Zero 1.5lt desechable | 7801610305560 | Alvi | 9000 |
-| Coca cola Zero 1.5lt desechable | 7801610305560 | Don Joaquín | 8700 |
-| GALLETA VINO MCKAY 155G | 7613032443191 | Alvi | 650 |
+| Coca cola Zero 1.5lt desechable | 3f2a9c10-… | Alvi | 9000 |
+| Coca cola Zero 1.5lt desechable | 3f2a9c10-… | Don Joaquín | 8700 |
+| GALLETA VINO MCKAY 155G | 8b41d7e2-… | Alvi | 650 |
 
 - **Producto** es solo para que el humano sepa qué está mirando. **El sistema lo
   ignora.**
-- **Código** es `products.sku` de ConectOca y es lo único que une las dos puntas.
+- **Código** es `products.id` de ConectOca — el identificador interno — y es lo
+  único que une las dos puntas.
 - **Proveedor** es texto libre.
 - **Precio** es el precio unitario de compra a ese proveedor.
 
 Los encabezados se resuelven con `findHeader` (igual que las otras hojas), así
 que no importa el orden de las columnas ni las mayúsculas.
 
-### Por qué la unión va por código y no por nombre
+### Por qué la unión va por el identificador interno
 
-Si el nombre del producto fuera la clave, cualquier diferencia de tipeo rompería
-la unión **en silencio**: "Coca Cola Zero 1.5" y "Coca cola Zero 1.5lt
-desechable" son dos cosas distintas, y el producto simplemente no aparecería bajo
-su proveedor. Con 379 productos eso pasa seguro y no se nota.
+**Por nombre, no**: cualquier diferencia de tipeo rompería la unión **en
+silencio**. "Coca Cola Zero 1.5" y "Coca cola Zero 1.5lt desechable" son dos
+cosas distintas, y el producto no aparecería bajo su proveedor sin que nadie se
+entere. Con 379 productos eso pasa seguro.
 
-**La planilla se entrega pre-cargada** con los 379 productos elegibles — nombre y
-código exactos, tal como están en ConectOca — para que el usuario nunca tenga que
+**Por SKU, tampoco**, aunque fue la primera elección. Dos motivos, los dos
+medidos contra la base:
+
+- **88 de los 379 productos elegibles no tienen SKU cargado** (291 sí, sin
+  duplicados). El 23% del catálogo nunca habría podido tener proveedor, y cada
+  producto nuevo que entre sin SKU volvería a quedar afuera en silencio.
+- **Google Sheets devuelve los valores formateados.** `readSheet` llama a
+  `values.get` sin `valueRenderOption`, así que si la columna del código queda
+  como número, `7801610305560` llega como `"7.801.610.305.560"` y un código con
+  cero a la izquierda lo pierde. Resultado: cero cruces, y el panel diciendo que
+  ninguna fila coincide.
+
+El identificador interno resuelve las dos cosas: existe para todos los productos
+por definición, es único, y al no ser numérico no sufre el formateo de Sheets.
+Lo que se pierde es legibilidad de esa columna, y como viene pre-cargada y nadie
+la tipea ni la lee —al lado está el nombre— el costo es casi nulo.
+
+**La planilla se entrega pre-cargada** con los 379 productos elegibles — nombre e
+identificador exactos, tal como están en ConectOca — para que el usuario nunca tenga que
 tipear ni un nombre ni un código: solo completa Proveedor y Precio, y duplica la
 fila cuando un producto se consigue en dos lados.
 
