@@ -65,3 +65,57 @@ export function calcularReposicion(
     sugerido: Math.max(0, Math.ceil(objetivo - stockSano)),
   };
 }
+
+import type { ProveedorPrecio } from '@/lib/data/proveedores';
+
+/** Valores especiales de los filtros de la solapa Reposición. */
+export const TODAS_LAS_CATEGORIAS = 'todas';
+export const TODOS_LOS_PROVEEDORES = 'todos';
+export const SIN_PROVEEDOR = 'sin-proveedor';
+
+/**
+ * Aplica los dos filtros de la solapa. Genérico para que lo usen por igual las
+ * secciones "Qué pedir" y "Sin movimiento" sin perder el tipo de cada una.
+ */
+export function filtrarPorCategoriaYProveedor<
+  T extends { categoria: string | null; proveedores: ProveedorPrecio[] },
+>(filas: T[], categoria: string, proveedor: string): T[] {
+  return filas.filter(f => {
+    if (categoria !== TODAS_LAS_CATEGORIAS && f.categoria !== categoria) return false;
+    if (proveedor === TODOS_LOS_PROVEEDORES) return true;
+    if (proveedor === SIN_PROVEEDOR) return f.proveedores.length === 0;
+    return f.proveedores.some(p => p.proveedor === proveedor);
+  });
+}
+
+/**
+ * Qué precio unitario corresponde mostrar — y con qué total costear el pedido —
+ * según el filtro de proveedor que esté puesto.
+ *
+ *   proveedor elegido          → el precio de ESE proveedor
+ *   sin filtro, con precios    → el más barato, y `etiqueta` dice de quién es
+ *   sin filtro, sin precios    → `ultimoCosto`, lo que se pagó la última vez
+ *
+ * Devuelve `costo: null` cuando no hay un precio honesto que mostrar, en vez de
+ * caer a otro número: si elegiste pedirle a Alvi y no cargaste cuánto te sale
+ * en Alvi, el precio de otro proveedor no responde esa pregunta.
+ */
+export function costoUnitarioMostrado(
+  proveedores: ProveedorPrecio[],
+  ultimoCosto: number | null,
+  proveedorFiltro: string,
+): { costo: number | null; etiqueta: string | null } {
+  if (proveedorFiltro !== TODOS_LOS_PROVEEDORES && proveedorFiltro !== SIN_PROVEEDOR) {
+    const elegido = proveedores.find(p => p.proveedor === proveedorFiltro);
+    return { costo: elegido?.precio ?? null, etiqueta: null };
+  }
+
+  const conPrecio = proveedores.filter(p => p.precio !== null);
+  if (conPrecio.length > 0) {
+    // `cruzarProveedores` ya los dejó ordenados de más barato a más caro.
+    const barato = conPrecio[0];
+    return { costo: barato.precio, etiqueta: barato.proveedor };
+  }
+
+  return { costo: ultimoCosto, etiqueta: null };
+}

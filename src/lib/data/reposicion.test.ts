@@ -73,3 +73,113 @@ describe('calcularReposicion', () => {
     expect(DIAS_COBERTURA_DEFAULT).toBe(10);
   });
 });
+
+import {
+  SIN_PROVEEDOR,
+  TODAS_LAS_CATEGORIAS,
+  TODOS_LOS_PROVEEDORES,
+  costoUnitarioMostrado,
+  filtrarPorCategoriaYProveedor,
+} from './reposicion';
+
+const fila = (categoria: string | null, proveedores: { proveedor: string; precio: number | null }[]) =>
+  ({ categoria, proveedores });
+
+describe('filtrarPorCategoriaYProveedor', () => {
+  const filas = [
+    fila('Abarrotes',       [{ proveedor: 'Alvi', precio: 100 }]),
+    fila('Abarrotes',       [{ proveedor: 'Jumbo', precio: 120 }]),
+    fila('Bebidas y Aguas', [{ proveedor: 'Alvi', precio: 900 }]),
+    fila('Lácteos',         []),
+    fila(null,              [{ proveedor: 'Alvi', precio: 50 }]),
+  ];
+
+  test('sin filtros devuelve todo', () => {
+    expect(filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, TODOS_LOS_PROVEEDORES))
+      .toHaveLength(5);
+  });
+
+  test('filtra por categoría', () => {
+    expect(filtrarPorCategoriaYProveedor(filas, 'Abarrotes', TODOS_LOS_PROVEEDORES))
+      .toHaveLength(2);
+  });
+
+  test('filtra por proveedor', () => {
+    const r = filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, 'Alvi');
+    expect(r).toHaveLength(3);
+  });
+
+  test('los dos filtros se combinan', () => {
+    const r = filtrarPorCategoriaYProveedor(filas, 'Abarrotes', 'Alvi');
+    expect(r).toHaveLength(1);
+    expect(r[0].proveedores[0].proveedor).toBe('Alvi');
+  });
+
+  test('"sin proveedor" deja solo los que no tienen ninguno cargado', () => {
+    const r = filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, SIN_PROVEEDOR);
+    expect(r).toHaveLength(1);
+    expect(r[0].categoria).toBe('Lácteos');
+  });
+
+  test('un producto sin categoría no aparece al filtrar por una categoría', () => {
+    expect(filtrarPorCategoriaYProveedor(filas, 'Abarrotes', TODOS_LOS_PROVEEDORES)
+      .every(f => f.categoria === 'Abarrotes')).toBe(true);
+  });
+
+  test('un proveedor que nadie tiene devuelve lista vacía, no todo', () => {
+    expect(filtrarPorCategoriaYProveedor(filas, TODAS_LAS_CATEGORIAS, 'Inexistente')).toEqual([]);
+  });
+
+  test('no muta el array de entrada', () => {
+    const copia = [...filas];
+    filtrarPorCategoriaYProveedor(filas, 'Abarrotes', 'Alvi');
+    expect(filas).toEqual(copia);
+  });
+});
+
+describe('costoUnitarioMostrado', () => {
+  const dos = [
+    { proveedor: 'Don Joaquín', precio: 8700 },
+    { proveedor: 'Alvi', precio: 9000 },
+  ];
+
+  test('con un proveedor elegido usa el precio de ese proveedor', () => {
+    expect(costoUnitarioMostrado(dos, 5000, 'Alvi')).toEqual({ costo: 9000, etiqueta: null });
+  });
+
+  test('sin filtro usa el más barato y dice de quién es', () => {
+    expect(costoUnitarioMostrado(dos, 5000, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: 8700, etiqueta: 'Don Joaquín' });
+  });
+
+  test('sin filtro y sin proveedores cae al último costo pagado', () => {
+    expect(costoUnitarioMostrado([], 5000, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: 5000, etiqueta: null });
+  });
+
+  test('sin proveedores y sin último costo devuelve null, no cero', () => {
+    expect(costoUnitarioMostrado([], null, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: null, etiqueta: null });
+  });
+
+  test('el proveedor elegido sin precio cargado da null, no el de otro', () => {
+    // Si Alvi lo tiene pero no cargaste cuánto sale, el pedido a Alvi no se
+    // puede costear. Mostrar el precio de Don Joaquín sería mentir.
+    const r = costoUnitarioMostrado([{ proveedor: 'Alvi', precio: null }, ...dos], 5000, 'Alvi');
+    expect(r).toEqual({ costo: null, etiqueta: null });
+  });
+
+  test('un proveedor elegido que este producto no tiene da null', () => {
+    expect(costoUnitarioMostrado(dos, 5000, 'Jumbo')).toEqual({ costo: null, etiqueta: null });
+  });
+
+  test('sin filtro, si ningún proveedor tiene precio, cae al último costo', () => {
+    const sinPrecios = [{ proveedor: 'Alvi', precio: null }];
+    expect(costoUnitarioMostrado(sinPrecios, 5000, TODOS_LOS_PROVEEDORES))
+      .toEqual({ costo: 5000, etiqueta: null });
+  });
+
+  test('con el filtro "sin proveedor" cae al último costo', () => {
+    expect(costoUnitarioMostrado([], 5000, SIN_PROVEEDOR)).toEqual({ costo: 5000, etiqueta: null });
+  });
+});
