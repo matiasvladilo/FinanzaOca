@@ -49,6 +49,7 @@ import { VENTANA_VELOCIDAD_DIAS, calcularVelocidadDiaria } from '@/lib/data/repo
 import {
   cruzarProveedores,
   parsearProveedoresSheet,
+  type ProveedoresParseados,
   type ProveedorPrecio,
 } from '@/lib/data/proveedores';
 import { readSheet } from '@/lib/google-sheets';
@@ -302,16 +303,23 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
  * error transitorio — los tres intentos fallan siempre mientras la pestaña no
  * exista. El llamador la envuelve con `withCacheSWR`, igual que el resto de
  * los bloques de este módulo.
+ *
+ * NO unificar esta lectura con la de Facturas usando `readSheetBatch`, aunque
+ * sean la misma planilla: en un `batchGet` un solo rango inválido hace fallar
+ * la llamada entera, así que mientras la pestaña `Proveedores` no exista se
+ * llevaría puesto el bloque de gastos, que hoy funciona y es lo único que
+ * necesitan TODOS los llamadores de esta ruta (incluido el dashboard).
  */
-async function fetchProveedoresSheet(): Promise<{
-  pares: ReturnType<typeof parsearProveedoresSheet>['pares'];
-  filasInvalidas: number;
-}> {
+async function fetchProveedoresSheet(): Promise<ProveedoresParseados> {
+  const vacio: ProveedoresParseados = { pares: [], filasSinCodigo: 0, filasSinProveedor: 0 };
   const config = getDistribuidoraConfig();
-  if (!config) return { pares: [], filasInvalidas: 0 };
+  if (!config) return vacio;
 
   let filas: string[][];
   try {
+    // Z2000: ~1998 filas de datos para 379 productos, o sea ~5 proveedores por
+    // producto, y 26 columnas cuando se usan 4. Pasado ese techo la lectura se
+    // truncaría en silencio; si algún día se acerca, hay que subir el número.
     filas = await readSheet(config.id, 'Proveedores!A1:Z2000');
   } catch (err) {
     // El caso esperado mientras la planilla no tenga la pestaña. Se loguea para
@@ -320,7 +328,7 @@ async function fetchProveedoresSheet(): Promise<{
     // vence el TTL o arranca el proceso.
     console.warn('[distribuidora-data] no se pudo leer la pestaña Proveedores:',
       err instanceof Error ? err.message : err);
-    return { pares: [], filasInvalidas: 0 };
+    return vacio;
   }
 
   return parsearProveedoresSheet(filas);
@@ -570,7 +578,7 @@ export async function GET(req: NextRequest) {
       // qué tapar el gasto, que sale de la planilla. Lo que no puede pasar es
       // que el fallo se vea igual que un período sin datos — de ahí `fallos`.
       const fallos: BloqueConectOca[] = [];
-      const [catalogo, ventas, velocidad] = await Promise.all([
+      const [catalogo, ventas, velocidad, proveedoresSheet] = await Promise.all([
         // Foto de AHORA, no del período: la clave no lleva el rango.
         sinRomper('catalogo', [] as ProductoDistribuidora[], fallos,
           () => withCacheSWR(`${CACHE_PREFIX}:catalogo`, () => fetchCatalogoDistribuidora())),
@@ -581,6 +589,18 @@ export async function GET(req: NextRequest) {
         // renueve una vez por día y no en cada request.
         sinRomper('velocidad', {} as Record<string, number>, fallos,
           () => withCacheSWR(`${CACHE_PREFIX}:velocidad:${HOY_ISO}`, () => fetchVelocidadVenta(HOY_ISO))),
+        // La planilla es una fuente aparte de ConectOca: que no esté cargada no
+        // es un fallo del panel, así que esto va fuera de `sinRomper` (la
+        // función ya se come su propio error y devuelve vacío).
+        //
+        // Va DENTRO del Promise.all y no después: en caché frío, mientras la
+        // pestaña `Proveedores` no exista, el fetcher se come los 3 reintentos
+        // de `readSheet` (esperas de 1s y 2s). Esperado afuera, eso eran ~3
+        // segundos AGREGADOS al final; acá quedan escondidos detrás de las
+        // lecturas de ConectOca que ya estaban corriendo. Y no es una vez en la
+        // vida: en Netlify el proceso arranca en frío seguido, así que el caché
+        // en memoria no lo amortiza.
+        withCacheSWR(`${CACHE_PREFIX}:proveedores`, () => fetchProveedoresSheet()),
       ]);
 
       const valorStock = catalogo.reduce(
@@ -588,21 +608,17 @@ export async function GET(req: NextRequest) {
         0,
       );
 
-      // La planilla es una fuente aparte de ConectOca: que no esté cargada no es
-      // un fallo del panel, así que esto va fuera de `sinRomper`. Se cachea
-      // igual que el resto de los bloques: sin esto, mientras la pestaña
-      // `Proveedores` no exista, cada carga del panel se comía los 3 reintentos
-      // de `readSheet` (~3s) para no traer nada.
-      const { pares, filasInvalidas: proveedoresFilasInvalidas } = await withCacheSWR(
-        `${CACHE_PREFIX}:proveedores`, () => fetchProveedoresSheet(),
-      );
       const { catalogo: catalogoConProveedores, sinMatch: proveedoresSinMatch } =
-        cruzarProveedores(catalogo, pares);
+        cruzarProveedores(catalogo, proveedoresSheet.pares);
 
       respuesta.kpi = { ...hastaHoy.kpi, valorStock, totalVentas: ventas.total };
       respuesta.catalogo = catalogoConProveedores;
       respuesta.proveedoresSinMatch = proveedoresSinMatch;
-      respuesta.proveedoresFilasInvalidas = proveedoresFilasInvalidas;
+      // Dos conteos y no uno: una fila con proveedor y sin código es dato roto,
+      // una con código y sin proveedor es carga todavía pendiente. Ver
+      // ProveedoresParseados.
+      respuesta.proveedoresFilasSinCodigo = proveedoresSheet.filasSinCodigo;
+      respuesta.proveedoresFilasSinProveedor = proveedoresSheet.filasSinProveedor;
       respuesta.ventas = ventas;
       respuesta.velocidad = velocidad;
       respuesta.ventanaVelocidadDias = VENTANA_VELOCIDAD_DIAS;
