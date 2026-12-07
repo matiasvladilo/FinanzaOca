@@ -1,24 +1,32 @@
 import { describe, expect, test } from 'vitest';
 
-import { cruzarProveedores, parsearProveedoresSheet } from './proveedores';
+import { claveProveedor, cruzarProveedores, parsearProveedoresSheet } from './proveedores';
 
 const HEADER = ['Producto', 'Código', 'Proveedor', 'Precio'];
 
+// Identificadores internos de ConectOca (products.id): UUID, no SKU. El cruce
+// va por acá justamente porque los 379 productos elegibles lo tienen y 88 no
+// tienen SKU.
+const ID_A = '3f2a9c10-1111-4aaa-8bbb-000000000001';
+const ID_B = '8b41d7e2-2222-4aaa-8bbb-000000000002';
+const ID_C = 'c0ffee00-3333-4aaa-8bbb-000000000003';
+
 describe('parsearProveedoresSheet', () => {
-  test('lee una fila simple', () => {
-    const { pares, filasInvalidas } = parsearProveedoresSheet([
+  test('lee una fila simple y la clavea por el identificador interno', () => {
+    const { pares, filasSinCodigo, filasSinProveedor } = parsearProveedoresSheet([
       HEADER,
-      ['Coca cola Zero 1.5lt', '7801610305560', 'Alvi', '9000'],
+      ['Coca cola Zero 1.5lt', ID_A, 'Alvi', '9000'],
     ]);
-    expect(pares).toEqual([{ sku: '7801610305560', proveedor: 'Alvi', precio: 9000 }]);
-    expect(filasInvalidas).toBe(0);
+    expect(pares).toEqual([{ productoId: ID_A, proveedor: 'Alvi', precio: 9000 }]);
+    expect(filasSinCodigo).toBe(0);
+    expect(filasSinProveedor).toBe(0);
   });
 
   test('un producto puede tener varios proveedores', () => {
     const { pares } = parsearProveedoresSheet([
       HEADER,
-      ['Coca cola Zero', '7801610305560', 'Alvi', '9000'],
-      ['Coca cola Zero', '7801610305560', 'Don Joaquín', '8700'],
+      ['Coca cola Zero', ID_A, 'Alvi', '9000'],
+      ['Coca cola Zero', ID_A, 'Don Joaquín', '8700'],
     ]);
     expect(pares).toHaveLength(2);
     expect(pares.map(p => p.proveedor)).toEqual(['Alvi', 'Don Joaquín']);
@@ -29,7 +37,7 @@ describe('parsearProveedoresSheet', () => {
       ['PROVEEDORES POR PRODUCTO'],
       [],
       HEADER,
-      ['Galleta', '7613032443191', 'Alvi', '650'],
+      ['Galleta', ID_B, 'Alvi', '650'],
     ]);
     expect(pares).toHaveLength(1);
   });
@@ -37,15 +45,25 @@ describe('parsearProveedoresSheet', () => {
   test('no importa el orden de las columnas', () => {
     const { pares } = parsearProveedoresSheet([
       ['Precio', 'Proveedor', 'Código', 'Producto'],
-      ['650', 'Alvi', '7613032443191', 'Galleta'],
+      ['650', 'Alvi', ID_B, 'Galleta'],
     ]);
-    expect(pares).toEqual([{ sku: '7613032443191', proveedor: 'Alvi', precio: 650 }]);
+    expect(pares).toEqual([{ productoId: ID_B, proveedor: 'Alvi', precio: 650 }]);
+  });
+
+  test('el encabezado se reconoce en cualquier caja de mayúsculas', () => {
+    // findHeader normaliza internamente; esto lo deja comprobado en vez de
+    // pasarle variantes redundantes.
+    const { pares } = parsearProveedoresSheet([
+      ['PRODUCTO', 'CODIGO', 'PROVEEDOR', 'PRECIO'],
+      ['Galleta', ID_B, 'Alvi', '650'],
+    ]);
+    expect(pares).toEqual([{ productoId: ID_B, proveedor: 'Alvi', precio: 650 }]);
   });
 
   test('el precio acepta separador de miles y signo peso', () => {
     const { pares } = parsearProveedoresSheet([
       HEADER,
-      ['X', '111', 'Alvi', '$12.500'],
+      ['X', ID_A, 'Alvi', '$12.500'],
     ]);
     expect(pares[0].precio).toBe(12500);
   });
@@ -53,45 +71,81 @@ describe('parsearProveedoresSheet', () => {
   test('un precio vacío deja el par con precio null, no con cero', () => {
     // Saber que Alvi lo tiene ya sirve para filtrar, aunque no se haya cargado
     // el precio. Un 0 mentiría: diría que sale gratis.
-    const { pares, filasInvalidas } = parsearProveedoresSheet([
+    const { pares, filasSinCodigo, filasSinProveedor } = parsearProveedoresSheet([
       HEADER,
-      ['X', '111', 'Alvi', ''],
+      ['X', ID_A, 'Alvi', ''],
     ]);
-    expect(pares).toEqual([{ sku: '111', proveedor: 'Alvi', precio: null }]);
-    expect(filasInvalidas).toBe(0);
+    expect(pares).toEqual([{ productoId: ID_A, proveedor: 'Alvi', precio: null }]);
+    expect(filasSinCodigo).toBe(0);
+    expect(filasSinProveedor).toBe(0);
   });
 
-  test('una fila sin código o sin proveedor se descarta y se cuenta', () => {
-    const { pares, filasInvalidas } = parsearProveedoresSheet([
+  test('un precio escrito como 0 literal da null, no 0', () => {
+    // parseMonto('0') devuelve 0 igual que para lo que no sabe parsear. Un 0
+    // no es un precio: nadie compra gratis. Tiene que verse como desconocido.
+    const { pares } = parsearProveedoresSheet([
+      HEADER,
+      ['X', ID_A, 'Alvi', '0'],
+      ['Y', ID_B, 'Alvi', '$0'],
+    ]);
+    expect(pares.map(p => p.precio)).toEqual([null, null]);
+  });
+
+  test('una fila con proveedor y sin código es dato roto y se cuenta aparte', () => {
+    const { pares, filasSinCodigo, filasSinProveedor } = parsearProveedoresSheet([
       HEADER,
       ['Sin código', '', 'Alvi', '100'],
-      ['Sin proveedor', '222', '', '100'],
-      ['Buena', '333', 'Alvi', '100'],
+      ['Buena', ID_A, 'Alvi', '100'],
     ]);
     expect(pares).toHaveLength(1);
-    expect(pares[0].sku).toBe('333');
-    expect(filasInvalidas).toBe(2);
+    expect(pares[0].productoId).toBe(ID_A);
+    expect(filasSinCodigo).toBe(1);
+    expect(filasSinProveedor).toBe(0);
   });
 
-  test('las filas totalmente vacías no cuentan como inválidas', () => {
+  test('una fila con código y sin proveedor NO es un error: es carga pendiente', () => {
+    // La planilla se entrega pre-cargada con los 379 productos. El día 1 estas
+    // son las 379 filas y contarlas como inválidas mostraba un error que no
+    // existe.
+    const { pares, filasSinCodigo, filasSinProveedor } = parsearProveedoresSheet([
+      HEADER,
+      ['Pendiente 1', ID_A, '', ''],
+      ['Pendiente 2', ID_B, '', ''],
+      ['Cargada', ID_C, 'Alvi', '100'],
+    ]);
+    expect(pares).toHaveLength(1);
+    expect(filasSinProveedor).toBe(2);
+    expect(filasSinCodigo).toBe(0);
+  });
+
+  test('las filas totalmente vacías no cuentan en ninguno de los dos conteos', () => {
     // Una planilla real tiene filas en blanco al final; avisar de ellas sería
     // ruido, no información.
-    const { pares, filasInvalidas } = parsearProveedoresSheet([
+    const { pares, filasSinCodigo, filasSinProveedor } = parsearProveedoresSheet([
       HEADER,
-      ['X', '111', 'Alvi', '100'],
+      ['X', ID_A, 'Alvi', '100'],
       [],
       ['', '', '', ''],
     ]);
     expect(pares).toHaveLength(1);
-    expect(filasInvalidas).toBe(0);
+    expect(filasSinCodigo).toBe(0);
+    expect(filasSinProveedor).toBe(0);
   });
 
   test('recorta espacios del código y del proveedor', () => {
     const { pares } = parsearProveedoresSheet([
       HEADER,
-      ['X', '  111  ', '  Alvi  ', '100'],
+      ['X', `  ${ID_A}  `, '  Alvi  ', '100'],
     ]);
-    expect(pares[0]).toEqual({ sku: '111', proveedor: 'Alvi', precio: 100 });
+    expect(pares[0]).toEqual({ productoId: ID_A, proveedor: 'Alvi', precio: 100 });
+  });
+
+  test('el código se normaliza a minúsculas: el UUID es indiferente a la caja', () => {
+    const { pares } = parsearProveedoresSheet([
+      HEADER,
+      ['X', ID_A.toUpperCase(), 'Alvi', '100'],
+    ]);
+    expect(pares[0].productoId).toBe(ID_A);
   });
 
   test('el mismo código con el mismo proveedor dos veces deja la última', () => {
@@ -99,39 +153,93 @@ describe('parsearProveedoresSheet', () => {
     // abajo, que es la que el usuario escribió después.
     const { pares } = parsearProveedoresSheet([
       HEADER,
-      ['X', '111', 'Alvi', '100'],
-      ['X', '111', 'Alvi', '120'],
+      ['X', ID_A, 'Alvi', '100'],
+      ['X', ID_A, 'Alvi', '120'],
     ]);
-    expect(pares).toEqual([{ sku: '111', proveedor: 'Alvi', precio: 120 }]);
+    expect(pares).toEqual([{ productoId: ID_A, proveedor: 'Alvi', precio: 120 }]);
+  });
+
+  test('"Alvi" y "ALVI" en productos distintos son el MISMO proveedor', () => {
+    // Si no se unificaran, el combo mostraría dos opciones y elegir una dejaría
+    // el otro producto afuera del pedido en silencio.
+    const { pares } = parsearProveedoresSheet([
+      HEADER,
+      ['A', ID_A, 'Alvi', '100'],
+      ['B', ID_B, 'ALVI', '200'],
+      ['C', ID_C, 'alvi  ', '300'],
+    ]);
+    expect(pares.map(p => p.proveedor)).toEqual(['Alvi', 'Alvi', 'Alvi']);
+    expect(new Set(pares.map(p => p.proveedor)).size).toBe(1);
+  });
+
+  test('el mismo proveedor escrito distinto en el mismo producto no se duplica', () => {
+    const { pares } = parsearProveedoresSheet([
+      HEADER,
+      ['A', ID_A, 'Don Joaquín', '100'],
+      ['A', ID_A, 'DON  JOAQUÍN', '120'],
+    ]);
+    expect(pares).toEqual([{ productoId: ID_A, proveedor: 'Don Joaquín', precio: 120 }]);
   });
 
   test('una pestaña vacía o sin header no rompe', () => {
-    expect(parsearProveedoresSheet([])).toEqual({ pares: [], filasInvalidas: 0 });
-    expect(parsearProveedoresSheet([['nada', 'que', 'ver']])).toEqual({ pares: [], filasInvalidas: 0 });
+    expect(parsearProveedoresSheet([]))
+      .toEqual({ pares: [], filasSinCodigo: 0, filasSinProveedor: 0 });
+    expect(parsearProveedoresSheet([['nada', 'que', 'ver']]))
+      .toEqual({ pares: [], filasSinCodigo: 0, filasSinProveedor: 0 });
+  });
+});
+
+describe('claveProveedor', () => {
+  test('unifica caja y espacios, que es lo que tipea un humano', () => {
+    expect(claveProveedor('  ALVI ')).toBe('alvi');
+    expect(claveProveedor('Don  Joaquín')).toBe('don joaquín');
+    expect(claveProveedor(null)).toBe('');
   });
 });
 
 describe('cruzarProveedores', () => {
   const catalogo = [
-    { id: 'a', sku: '111' },
-    { id: 'b', sku: '222' },
-    { id: 'c', sku: null },
+    { id: ID_A, sku: '111' },
+    { id: ID_B, sku: null },
   ];
 
-  test('cuelga los proveedores del producto que corresponde', () => {
+  test('cuelga los proveedores del producto que corresponde, por identificador', () => {
     const { catalogo: salida } = cruzarProveedores(catalogo, [
-      { sku: '111', proveedor: 'Alvi', precio: 100 },
+      { productoId: ID_A, proveedor: 'Alvi', precio: 100 },
     ]);
-    expect(salida.find(p => p.id === 'a')!.proveedores).toEqual([{ proveedor: 'Alvi', precio: 100 }]);
-    expect(salida.find(p => p.id === 'b')!.proveedores).toEqual([]);
+    expect(salida.find(p => p.id === ID_A)!.proveedores)
+      .toEqual([{ proveedor: 'Alvi', precio: 100 }]);
+    expect(salida.find(p => p.id === ID_B)!.proveedores).toEqual([]);
+  });
+
+  test('un producto sin SKU también cruza: el SKU ya no es la clave', () => {
+    // Era el 23% del catálogo (88 de 379) que no podía tener proveedor.
+    const { catalogo: salida, sinMatch } = cruzarProveedores(catalogo, [
+      { productoId: ID_B, proveedor: 'Alvi', precio: 100 },
+    ]);
+    expect(salida.find(p => p.id === ID_B)!.proveedores)
+      .toEqual([{ proveedor: 'Alvi', precio: 100 }]);
+    expect(sinMatch).toBe(0);
+  });
+
+  test('un identificador sucio del lado de ConectOca igual cruza y no se cuenta sin match', () => {
+    // Las dos puntas se normalizan con el mismo criterio. Si solo se
+    // normalizara la planilla, esta fila se reportaría como "no coincide" y la
+    // culpa caería sobre la planilla por un dato sucio del otro lado.
+    const { catalogo: salida, sinMatch } = cruzarProveedores(
+      [{ id: `  ${ID_A.toUpperCase()}  `, sku: '111' }],
+      [{ productoId: ID_A, proveedor: 'Alvi', precio: 100 }],
+    );
+    expect(salida[0].proveedores).toEqual([{ proveedor: 'Alvi', precio: 100 }]);
+    expect(sinMatch).toBe(0);
   });
 
   test('ordena los proveedores del más barato al más caro', () => {
     const { catalogo: salida } = cruzarProveedores(catalogo, [
-      { sku: '111', proveedor: 'Alvi', precio: 9000 },
-      { sku: '111', proveedor: 'Don Joaquín', precio: 8700 },
+      { productoId: ID_A, proveedor: 'Alvi', precio: 9000 },
+      { productoId: ID_A, proveedor: 'Don Joaquín', precio: 8700 },
     ]);
-    expect(salida.find(p => p.id === 'a')!.proveedores.map(x => x.proveedor))
+    expect(salida.find(p => p.id === ID_A)!.proveedores.map(x => x.proveedor))
       .toEqual(['Don Joaquín', 'Alvi']);
   });
 
@@ -139,27 +247,20 @@ describe('cruzarProveedores', () => {
     // Ordenar con null como 0 los pondría arriba y harían parecer que son la
     // opción más barata.
     const { catalogo: salida } = cruzarProveedores(catalogo, [
-      { sku: '111', proveedor: 'SinPrecio', precio: null },
-      { sku: '111', proveedor: 'Alvi', precio: 9000 },
+      { productoId: ID_A, proveedor: 'SinPrecio', precio: null },
+      { productoId: ID_A, proveedor: 'Alvi', precio: 9000 },
     ]);
-    expect(salida.find(p => p.id === 'a')!.proveedores.map(x => x.proveedor))
+    expect(salida.find(p => p.id === ID_A)!.proveedores.map(x => x.proveedor))
       .toEqual(['Alvi', 'SinPrecio']);
   });
 
   test('cuenta los pares cuyo código no existe en el catálogo', () => {
     const { sinMatch } = cruzarProveedores(catalogo, [
-      { sku: '111', proveedor: 'Alvi', precio: 100 },
-      { sku: '999', proveedor: 'Alvi', precio: 100 },
-      { sku: '888', proveedor: 'Alvi', precio: 100 },
+      { productoId: ID_A, proveedor: 'Alvi', precio: 100 },
+      { productoId: 'no-existe-1', proveedor: 'Alvi', precio: 100 },
+      { productoId: 'no-existe-2', proveedor: 'Alvi', precio: 100 },
     ]);
     expect(sinMatch).toBe(2);
-  });
-
-  test('un producto sin sku nunca cruza y queda sin proveedores', () => {
-    const { catalogo: salida } = cruzarProveedores(catalogo, [
-      { sku: '', proveedor: 'Alvi', precio: 100 },
-    ]);
-    expect(salida.find(p => p.id === 'c')!.proveedores).toEqual([]);
   });
 
   test('sin pares, todos los productos quedan con lista vacía y nada sin cruce', () => {
@@ -169,7 +270,7 @@ describe('cruzarProveedores', () => {
   });
 
   test('conserva los campos originales del producto', () => {
-    const { catalogo: salida } = cruzarProveedores([{ id: 'a', sku: '111', nombre: 'X' }], []);
-    expect(salida[0]).toMatchObject({ id: 'a', sku: '111', nombre: 'X' });
+    const { catalogo: salida } = cruzarProveedores([{ id: ID_A, sku: '111', nombre: 'X' }], []);
+    expect(salida[0]).toMatchObject({ id: ID_A, sku: '111', nombre: 'X' });
   });
 });
