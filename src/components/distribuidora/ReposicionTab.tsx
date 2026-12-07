@@ -127,6 +127,18 @@ export default function ReposicionTab({
   const costoTotal = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
   const sinCosto   = conSugerido.filter(f => f.costoLinea === null).length;
 
+  // El subtítulo del total tiene que decir de dónde sale la plata, y eso
+  // cambia con el filtro de proveedor: con uno elegido es su precio; con
+  // "sin proveedor" es lo único que hay, el último costo pagado; sin filtro
+  // es una mezcla (el más barato cargado, o el último costo pagado para lo
+  // que no tiene proveedor) que no conviene simplificar a una sola fuente.
+  const subtituloCosto =
+    proveedorFiltro === TODOS_LOS_PROVEEDORES
+      ? 'al precio más barato cargado, o al último costo pagado si no hay proveedor cargado'
+      : proveedorFiltro === SIN_PROVEEDOR
+      ? 'al último costo pagado'
+      : `al precio de ${proveedorFiltro}`;
+
   if (loading) {
     return <div className="h-96 rounded-2xl animate-pulse" style={{ background: 'var(--border)' }} />;
   }
@@ -214,7 +226,7 @@ export default function ReposicionTab({
         <div>
           <p className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>Costo estimado</p>
           <p className="text-xl font-bold" style={{ color: 'var(--text)' }}>{fmtFull(costoTotal)}</p>
-          <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>al costo de la última compra de cada producto</p>
+          <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>{subtituloCosto}</p>
         </div>
         {sinCosto > 0 && (
           <p className="text-[12px] flex items-center gap-1.5" style={{ color: 'var(--text-3)' }}>
