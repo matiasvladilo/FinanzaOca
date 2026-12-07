@@ -36,6 +36,14 @@ export interface ProductoDistribuidora {
    * sin precio justo a ellos.
    */
   ultimoCosto: number | null;
+  /** Subcategoría de Distribuidora: Abarrotes, Lácteos, Limpieza… */
+  categoria: string | null;
+  /**
+   * A qué proveedores se le compra, del más barato al más caro. Se carga a mano
+   * en la pestaña `Proveedores` de la planilla de Distribuidora; lista vacía
+   * significa que todavía no se cargó ninguno.
+   */
+  proveedores: { proveedor: string; precio: number | null }[];
 }
 
 /**
@@ -65,6 +73,10 @@ export interface DistribuidoraData {
   };
   velocidad: Record<string, number>;
   ventanaVelocidadDias: number;
+  /** Filas de la planilla cuyo código no corresponde a ningún producto. */
+  proveedoresSinMatch: number;
+  /** Filas de la planilla con algo escrito pero sin código o sin proveedor. */
+  proveedoresFilasInvalidas: number;
   /**
    * Bloques de ConectOca que no se pudieron leer en este request. Un bloque
    * acá significa "no sabemos", no "está en cero": los números que dependen de
@@ -419,6 +431,8 @@ function DistribuidoraContenido() {
           catalogo={data?.catalogo ?? []}
           velocidad={data?.velocidad ?? {}}
           ventanaDias={data?.ventanaVelocidadDias ?? 30}
+          sinMatch={data?.proveedoresSinMatch ?? 0}
+          filasInvalidas={data?.proveedoresFilasInvalidas ?? 0}
           loading={loading}
         />
       )}
