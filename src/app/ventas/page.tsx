@@ -800,19 +800,27 @@ export default function VentasPage() {
           setProduccionMesFinDeMes({});
           return;
         }
+        // ventasExternasPorMes, no ventasPorMes: esta página consolida al grupo,
+        // así que la única venta de Producción que puede sumar es la externa. La
+        // venta a las 4 sucursales es intercompañía (el local ya la anota como
+        // costo propio) y `ventasPorMes` la incluye — esa serie es el volumen
+        // producido y sólo tiene sentido adentro de /produccion.
         const next: Record<string, ProductionMonth> = {};
-        for (const item of d.ventasPorMes ?? []) {
+        for (const item of d.ventasExternasPorMes ?? []) {
           next[item.key] = { ...(next[item.key] ?? { ventas: 0, gastos: 0 }), ventas: item.ventas ?? 0 };
         }
         for (const item of d.gastosPorMes ?? []) {
           next[item.key] = { ...(next[item.key] ?? { ventas: 0, gastos: 0 }), gastos: item.monto ?? 0 };
         }
+        // Fallback coherente con el camino principal: `kpi.totalVentas` ya es
+        // sólo la venta externa (ver calcularKpiVentas en el API), igual que
+        // ventasExternasPorMes.
         if (Object.keys(next).length === 0 && d.kpi) {
           const fallbackKey = modoFiltro === 'dia' ? fechaDesde.slice(0, 7) : mesDesde;
           next[fallbackKey] = { ventas: d.kpi.totalVentas ?? 0, gastos: d.kpi.totalCostos ?? 0 };
         }
         const nextFinDeMes: Record<string, ProductionMonth> = {};
-        for (const item of d.ventasPorMes ?? []) {
+        for (const item of d.ventasExternasPorMes ?? []) {
           nextFinDeMes[item.key] = { ...(nextFinDeMes[item.key] ?? { ventas: 0, gastos: 0 }), ventas: item.ventas ?? 0 };
         }
         for (const item of d.finDeMes?.gastosPorMes ?? d.gastosPorMes ?? []) {
@@ -953,7 +961,11 @@ export default function VentasPage() {
       if (localFilter === null) {
         for (const mes of meses) {
           if (!byMes[mes]) byMes[mes] = { ventas: 0, gastos: 0 };
-          byMes[mes].gastos = (rawGastosMes[mes] ?? 0) + (produccionMes[mes]?.gastos ?? 0);
+          // Sin el gasto de Producción: los insumos de la panadería ya los pagó
+          // el local al comprarle el pan (proveedor "Panadería y Pastelería"),
+          // así que sumarlos acá los contaría dos veces. Se sigue mostrando
+          // como gasto referencial de la unidad, no en el total del grupo.
+          byMes[mes].gastos = rawGastosMes[mes] ?? 0;
         }
       } else if (localFilter === PRODUCCION_LOCAL) {
         for (const mes of meses) {
@@ -1124,9 +1136,13 @@ export default function VentasPage() {
       const totalVentas = localSel.length === 2
         ? perLocalTotals[0].ventas
         : perLocalTotals.reduce((s, l) => s + l.ventas, 0);
+      // Con 3+ locales el total es un consolidado: el gasto de Producción no
+      // entra (mismo criterio que "Todas"), aunque su serie se siga graficando.
+      // Con 2 locales es una comparación A vs B y cada tarjeta es de una sola
+      // unidad, donde el gasto referencial sí corresponde mostrarlo.
       const totalGastos = localSel.length === 2
         ? perLocalTotals[0].gastos
-        : perLocalTotals.reduce((s, l) => s + l.gastos, 0);
+        : perLocalTotals.reduce((s, l, i) => localSel[i] === PRODUCCION_LOCAL ? s : s + l.gastos, 0);
       const totalVentasComp = localSel.length === 2 ? perLocalTotals[1].ventas : 0;
       const totalGastosComp = localSel.length === 2 ? perLocalTotals[1].gastos : 0;
       const porLocalFiltrado: Record<string, { ventas: number; gastos: number }> = {};
@@ -1603,12 +1619,13 @@ export default function VentasPage() {
                 ? <p className="text-[10px] text-blue-500 font-medium">comp: {k.comp}</p>
                 : (k as any).sub
                   ? <p className="text-[10px] font-medium" style={{ color: 'var(--text-3)' }}>Gasto: {(k as any).sub}</p>
-                  // Índice 60 acá incluye Producción salvo que haya un único local elegido
-                  // (mismo criterio que totalVentas/totalGastos, ver includeProduccion más
-                  // arriba). Factor Índice mide sólo los 4 locales físicos, a propósito — se
-                  // aclara para que la diferencia entre ambos números no parezca un error.
+                  // Índice 60 acá incluye la venta externa de Producción salvo que haya un
+                  // único local elegido (mismo criterio que totalVentas/totalGastos, ver
+                  // includeProduccion más arriba). Su gasto NO entra: es intercompañía y el
+                  // local ya lo paga. Factor Índice mide sólo los 4 locales físicos, a
+                  // propósito — se aclara para que la diferencia no parezca un error.
                   : k.label === 'Índice 60' && localSel.length !== 1
-                    ? <p className="text-[10px] text-gray-400">Incluye Producción</p>
+                    ? <p className="text-[10px] text-gray-400">Incluye venta externa de Producción</p>
                     : <p className="text-[10px] text-gray-400">{hasComp ? 'sin datos comparativos' : 'Período seleccionado'}</p>
               }
             </div>

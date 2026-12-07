@@ -38,7 +38,27 @@ function mesLabel(key: string) {
 }
 
 const defaultFilters: DashboardFilters = { fechaInicio: '', fechaFin: '', sucursales: [], vista: 'overview' };
-type ProductionSummary = { ventas: number; gastosHastaHoy: number; gastosFinDeMes: number };
+type ProductionSummary = {
+  ventas: number;
+  gastosHastaHoy: number;
+  gastosFinDeMes: number;
+  /**
+   * El gasto de arriba, partido según la mezcla de ventas. `costoVentaExterna`
+   * es la porción que produjo el pan vendido afuera: no la anotó nadie más, así
+   * que es la única que suma al gasto del grupo. `costoReferencial` produjo lo
+   * que compraron las sucursales, que ya lo tienen en sus Facturas.
+   */
+  costoVentaExternaHastaHoy: number;
+  costoVentaExternaFinDeMes: number;
+  costoReferencialHastaHoy: number;
+  costoReferencialFinDeMes: number;
+  /**
+   * Venta de la rama Distribuidora por ConectOca. Viene de /api/produccion-data
+   * porque sus pedidos se cargan bajo el mismo business_id que Producción. Es
+   * intercompañía: solo se muestra como referencia, nunca suma.
+   */
+  ventasDistribuidora: number;
+};
 
 function ssGet(key: string, fallback: string): string {
   try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -71,13 +91,11 @@ export default function DashboardPage() {
   // margen), así que no hay venta propia que valga la pena trackear — ver
   // distribuidora-data/route.ts.
   const [distribuidoraGastos, setDistribuidoraGastos] = useState<{ hastaHoy: number; finDeMes: number }>({ hastaHoy: 0, finDeMes: 0 });
-  // Series históricas de Producción (todos los meses, no solo el filtrado):
-  // ventas por mes (ya se usaba para "comparar por sucursal"; ahora también
-  // alimenta el gráfico "Ventas vs Gastos — Por Mes") y su gasto propio por
-  // mes (nuevo, mismo gráfico).
+  // Venta EXTERNA de Producción por mes (todos los meses, no solo el
+  // filtrado). Alimenta el gráfico "Ventas vs Gastos — Por Mes" y la línea de
+  // Producción en "comparar por sucursal". Su gasto ya no se guarda: dejó de
+  // sumar a ningún total (es referencial, igual que Distribuidora).
   const [produccionPorMes, setProduccionPorMes] = useState<Record<string, number>>({});
-  const [produccionGastosPorMesHistorico, setProduccionGastosPorMesHistorico] = useState<Record<string, number>>({});
-  const [produccionGastosPorMesHistoricoFinDeMes, setProduccionGastosPorMesHistoricoFinDeMes] = useState<Record<string, number>>({});
 
   // Total de sucursales disponibles (de Cierre de Caja) — se calcula temprano
   // porque `computed`, `computedDateRange`, `computedComp` y el efecto de
@@ -194,6 +212,11 @@ export default function DashboardPage() {
           ventas: d.kpi?.totalVentas ?? 0,
           gastosHastaHoy: d.kpi?.totalCostos ?? 0,
           gastosFinDeMes: d.finDeMes?.kpi?.totalCostos ?? (d.kpi?.totalCostos ?? 0),
+          costoVentaExternaHastaHoy: d.kpi?.costoVentaExterna ?? 0,
+          costoVentaExternaFinDeMes: d.finDeMes?.kpi?.costoVentaExterna ?? (d.kpi?.costoVentaExterna ?? 0),
+          costoReferencialHastaHoy: d.kpi?.costoReferencial ?? 0,
+          costoReferencialFinDeMes: d.finDeMes?.kpi?.costoReferencial ?? (d.kpi?.costoReferencial ?? 0),
+          ventasDistribuidora: d.kpi?.ventasDistribuidora ?? 0,
         });
       })
       .catch(() => {
@@ -202,6 +225,11 @@ export default function DashboardPage() {
 
     // Distribuidora: solo gastos. Si SHEET_DISTRIBUIDORA_ID no está configurada
     // la ruta responde 503 y queda en 0, sin romper el resto del panel.
+    //
+    // A propósito SIN `incluirConectOca`: de toda la respuesta acá se leen dos
+    // números (kpi.totalGastos y finDeMes.kpi.totalGastos), que salen de la
+    // planilla. Pedir los bloques de ConectOca haría que cada carga del
+    // dashboard barriera orders/order_items y el catálogo entero para nada.
     fetch(`/api/distribuidora-data?${params}`)
       .then(r => r.json())
       .then(d => {
@@ -261,13 +289,20 @@ export default function DashboardPage() {
     const gastosPorMesSucursalActivo = modoEfectivo === 'total' ? (vData?.finDeMes?.gastosPorMesSucursal ?? vData?.gastosPorMesSucursal ?? {}) : (vData?.gastosPorMesSucursal ?? {});
     const totalGastosVentasActivo    = modoEfectivo === 'total' ? (vData?.finDeMes?.kpi?.totalGastos ?? vData?.kpi?.totalGastos ?? 0)          : (vData?.kpi?.totalGastos ?? 0);
     const produccionGastosActivo     = modoEfectivo === 'total' ? (produccionSummary?.gastosFinDeMes ?? 0)                                     : (produccionSummary?.gastosHastaHoy ?? 0);
+    const produccionCostoExternoActivo     = modoEfectivo === 'total' ? (produccionSummary?.costoVentaExternaFinDeMes ?? 0)                    : (produccionSummary?.costoVentaExternaHastaHoy ?? 0);
+    const produccionCostoReferencialActivo = modoEfectivo === 'total' ? (produccionSummary?.costoReferencialFinDeMes ?? 0)                     : (produccionSummary?.costoReferencialHastaHoy ?? 0);
     const distribuidoraGastosActivo  = modoEfectivo === 'total' ? distribuidoraGastos.finDeMes                                                 : distribuidoraGastos.hastaHoy;
 
     const { porLocal, porLocalMes, chartData, mesesDisponibles } = ccData;
     const gastosPorMes = gastosPorMesActivo;
 
     const registrosDiarios = vData?.registrosDiariosGastos ?? [];
-    const gastosPorSucursal: Record<string, { gastos: number }> = {};
+    // `referencial` es el gasto que se muestra pero NO suma al total del grupo
+    // (todo Distribuidora, y la parte de Producción que ya anotó el local).
+    // Misma forma que la prop de ResumenSucursales y que la declaración de
+    // `computedDateRange`.
+    const gastosPorSucursal: Record<string, { gastos: number; referencial?: number }> = {};
+    // Cuánto de ese gasto fue comprarle pan a Producción. Alimenta el toggle
     if (mesFiltro && registrosDiarios.length > 0) {
       // registrosDiariosGastos viene sin filtrar del server — cortar "hasta
       // hoy" para que este desglose por sucursal sume lo mismo que
@@ -303,15 +338,20 @@ export default function DashboardPage() {
       ventasPorLocal = Object.fromEntries(sucursales.map(s => [s, ventasPorLocal[s] ?? 0]));
     } else if (produccionSummary && (produccionSummary.ventas > 0 || produccionGastosActivo > 0)) {
       ventasPorLocal['Producción'] = produccionSummary.ventas;
-      gastosPorSucursal['Producción'] = { gastos: produccionGastosActivo };
+      // El gasto va partido: la parte que produjo el pan externo suma al
+      // grupo, la que produjo el pan de las sucursales queda referencial
+      // (ellas ya la anotaron). Ver prorratearGastoProduccion.
+      gastosPorSucursal['Producción'] = {
+        gastos: produccionCostoExternoActivo,
+        referencial: produccionCostoReferencialActivo,
+      };
     }
 
-    // Distribuidora entra como línea de gasto propia, solo referencial: su
-    // gasto ya está contado en las Facturas del local que le compra (vende
-    // a costo) — no se suma a totalGastos, ver fix 3 más arriba en esta
-    // misma tarea.
+    // Distribuidora no transforma nada: traspasa a costo, así que lo que
+    // compró a terceros es exactamente lo que el local le pagó y ya está en
+    // las Facturas del local. Va entera como referencial, sin parte que sume.
     if (!filtroActivo && distribuidoraGastosActivo > 0) {
-      gastosPorSucursal['Distribuidora'] = { gastos: distribuidoraGastosActivo };
+      gastosPorSucursal['Distribuidora'] = { gastos: 0, referencial: distribuidoraGastosActivo };
     }
 
     const totalVentas = Object.values(ventasPorLocal).reduce((s, v) => s + v, 0);
@@ -325,11 +365,13 @@ export default function DashboardPage() {
     } else {
       totalGastos = sucursales.reduce((s, suc) => s + (porSucursalActivo[suc]?.gastos ?? 0), 0);
     }
-    // Distribuidora vende a costo: lo que compra a terceros para abastecerse
-    // no se suma acá — ya quedó anotado como gasto del local cuando este le
-    // compró (proveedor "Distribuidora Oca" en sus Facturas, ver
-    // normalizeProveedorName). Sumarlo de nuevo lo duplicaba.
-    if (!filtroActivo) totalGastos += produccionGastosActivo;
+    // De Producción entra SOLO el costo del pan que vendió afuera: ese ingreso
+    // sí está en las ventas del grupo y nadie más anotó lo que costó
+    // producirlo. El resto de sus insumos, y todo el gasto de Distribuidora,
+    // quedan afuera: ya están en las Facturas del local que les compró
+    // (proveedores "Panadería y Pastelería" y "Distribuidora Oca", ver
+    // normalizeProveedorName), y sumarlos contaría el mismo costo dos veces.
+    if (!filtroActivo) totalGastos += produccionCostoExternoActivo;
 
     const margen = totalVentas > 0 ? ((totalVentas - totalGastos) / totalVentas) * 100 : null;
 
@@ -347,18 +389,14 @@ export default function DashboardPage() {
       let ventas = !filtroActivo
         ? (chartData[i]?.ventas ?? 0)
         : sucursales.reduce((s, suc) => s + (porLocalMes[suc]?.[key]?.ventas ?? 0), 0);
-      let gastos = !filtroActivo
+      const gastos = !filtroActivo
         ? (gastosPorMes[key] ?? 0)
         : sucursales.reduce((s, suc) => s + (gastosPorMesSucursal[suc]?.[key] ?? 0), 0);
       if (!filtroActivo) {
-        // Mismo criterio que la tarjeta KPI (ver Task 3): venta COMPLETA de
-        // Producción (no se excluye nada, se cancela sola con el costo que
-        // el local ya anotó) y su gasto propio, mes a mes. Distribuidora
-        // queda afuera, solo referencial.
+        // Mismo criterio que las tarjetas KPI: solo la venta EXTERNA de
+        // Producción. Su gasto no se suma — es referencial, ya contado en las
+        // Facturas del local, igual que Distribuidora.
         ventas += produccionPorMes[key] ?? 0;
-        gastos += (modoEfectivo === 'total'
-          ? (produccionGastosPorMesHistoricoFinDeMes[key] ?? produccionGastosPorMesHistorico[key])
-          : produccionGastosPorMesHistorico[key]) ?? 0;
       }
       return { dia: MESES_SHORT[mes] + ' ' + key.split('-')[0], ventas, gastos };
     });
@@ -390,7 +428,7 @@ export default function DashboardPage() {
       medioPago: medioPagoMontos,
       gastosPorSucursal,
     };
-  }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes, produccionGastosPorMesHistorico, produccionGastosPorMesHistoricoFinDeMes]);
+  }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes]);
 
   // ── Filtro por rango de días (calcula sobre registros diarios) ───────────
   const computedDateRange = useMemo(() => {
@@ -400,7 +438,9 @@ export default function DashboardPage() {
     // (`modoFiltro === 'mes' && esMesActualChile(mesFiltro) ? modoGastos :
     // 'hastaHoy'`, ver `computed`) siempre resuelve a 'hastaHoy': el toggle no
     // aplica en modo rango de fechas.
-    const produccionGastosActivo    = produccionSummary?.gastosHastaHoy ?? 0;
+    const produccionGastosActivo           = produccionSummary?.gastosHastaHoy ?? 0;
+    const produccionCostoExternoActivo     = produccionSummary?.costoVentaExternaHastaHoy ?? 0;
+    const produccionCostoReferencialActivo = produccionSummary?.costoReferencialHastaHoy ?? 0;
     const distribuidoraGastosActivo = distribuidoraGastos.hastaHoy;
     const sucursales = filters.sucursales;
     const filtroActivo = sucursales.length > 0 && sucursales.length < totalSucursales;
@@ -417,7 +457,7 @@ export default function DashboardPage() {
       ventasPorLocal[r.local] = (ventasPorLocal[r.local] ?? 0) + r.ventas;
       ef += r.efectivo ?? 0; tar += r.tarjeta ?? 0; tr += r.transf ?? 0;
     }
-    const gastosPorSucursal: Record<string, { gastos: number }> = {};
+    const gastosPorSucursal: Record<string, { gastos: number; referencial?: number }> = {};
     let totalGastos = 0;
     for (const r of gastosDias) {
       if (!r.fecha) continue;
@@ -430,15 +470,18 @@ export default function DashboardPage() {
         gastosPorSucursal[r.sucursal].gastos += r.monto;
       }
     }
+    // Mismo criterio que en `computed`: de Producción suma solo el costo del
+    // pan vendido afuera; el resto y todo Distribuidora quedan referenciales.
     if (!filtroActivo && produccionSummary && (produccionSummary.ventas > 0 || produccionGastosActivo > 0)) {
       ventasPorLocal['Producción'] = produccionSummary.ventas;
-      gastosPorSucursal['Producción'] = { gastos: produccionGastosActivo };
-      totalGastos += produccionGastosActivo;
+      gastosPorSucursal['Producción'] = {
+        gastos: produccionCostoExternoActivo,
+        referencial: produccionCostoReferencialActivo,
+      };
+      totalGastos += produccionCostoExternoActivo;
     }
-    // Distribuidora vende a costo: referencial, ya contado en el gasto del
-    // local — no se suma al total (mismo criterio que en `computed`).
     if (!filtroActivo && distribuidoraGastosActivo > 0) {
-      gastosPorSucursal['Distribuidora'] = { gastos: distribuidoraGastosActivo };
+      gastosPorSucursal['Distribuidora'] = { gastos: 0, referencial: distribuidoraGastosActivo };
     }
     const totalVentas = Object.values(ventasPorLocal).reduce((s, v) => s + v, 0);
     const margen = totalVentas > 0 ? ((totalVentas - totalGastos) / totalVentas) * 100 : null;
@@ -538,17 +581,31 @@ export default function DashboardPage() {
 
   // Series históricas de Producción por mes — se traen una sola vez que haya
   // meses disponibles (no solo cuando se elige "comparar por sucursal"),
-  // porque el gráfico "Ventas vs Gastos — Por Mes" las necesita siempre. El
-  // ref evita reintentos infinitos si la API responde ok con un array vacío
-  // (Supabase sin configurar, o un error transitorio en la paginación de
-  // fetchVentasSupabase) — sin él, guardar {} dispara el efecto de nuevo.
-  const produccionHistoricoFetchedRef = useRef(false);
+  // porque el gráfico "Ventas vs Gastos — Por Mes" las necesita siempre.
+  //
+  // El ref guarda el rango ya resuelto y evita reintentos infinitos si la API
+  // responde ok con un array vacío (Supabase sin configurar, o un error
+  // transitorio en la paginación de fetchVentasSupabase) — sin él, guardar {}
+  // dispara el efecto de nuevo.
+  //
+  // Ojo con el orden: React corre el cleanup del efecto viejo ANTES del nuevo.
+  // Si el ref se marcara al lanzar el fetch, un cambio de mes que pise la
+  // respuesta en vuelo la descartaría (cancelled) y el guard impediría
+  // reintentar, dejando produccionPorMes en {} por el resto de la sesión (el
+  // tooltip del gráfico perdía la venta externa de Producción). Por eso el ref
+  // se marca recién cuando la respuesta se aplicó, y el cleanup lo libera si
+  // todavía estaba en vuelo.
+  const produccionHistoricoRangoRef = useRef<string | null>(null);
   useEffect(() => {
     if (!ccData?.mesesDisponibles?.length) return;
-    if (produccionHistoricoFetchedRef.current) return;
-    produccionHistoricoFetchedRef.current = true;
 
     const meses = [...ccData.mesesDisponibles].sort();
+    const rango = `${meses[0]}..${meses[meses.length - 1]}`;
+    if (produccionHistoricoRangoRef.current === rango) return;
+    // Marca de "en vuelo para este rango": evita lanzar dos fetches iguales.
+    produccionHistoricoRangoRef.current = rango;
+    let resuelto = false;
+
     const params = new URLSearchParams({
       local: 'todos',
       mesDesde: meses[0],
@@ -559,22 +616,27 @@ export default function DashboardPage() {
     fetch(`/api/produccion-data?${params}`)
       .then(r => r.json())
       .then(d => {
-        if (cancelled || !d?.ok) return;
+        if (cancelled) return;
+        // Tanto el ok vacío como el error dejan el rango marcado: no hay
+        // reintento automático, igual que antes.
+        resuelto = true;
+        if (!d?.ok) return;
+        // ventasExternasPorMes, NO ventasPorMes: esta última es el volumen
+        // producido (incluye la venta intercompañía) y solo sirve adentro de
+        // la página de Producción.
         const ventas: Record<string, number> = {};
-        for (const item of d.ventasPorMes ?? []) ventas[item.key] = item.ventas ?? 0;
+        for (const item of d.ventasExternasPorMes ?? []) ventas[item.key] = item.ventas ?? 0;
         setProduccionPorMes(ventas);
-
-        const gastosHastaHoy: Record<string, number> = {};
-        for (const item of d.gastosPorMes ?? []) gastosHastaHoy[item.key] = item.monto ?? 0;
-        setProduccionGastosPorMesHistorico(gastosHastaHoy);
-
-        const gastosFinDeMes: Record<string, number> = {};
-        for (const item of d.finDeMes?.gastosPorMes ?? []) gastosFinDeMes[item.key] = item.monto ?? 0;
-        setProduccionGastosPorMesHistoricoFinDeMes(gastosFinDeMes);
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) resuelto = true; });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Se canceló en vuelo: liberar el rango para que el próximo run reintente.
+      if (!resuelto && produccionHistoricoRangoRef.current === rango) {
+        produccionHistoricoRangoRef.current = null;
+      }
+    };
   }, [ccData]);
 
   // ── Sucursales para el filtro del Header ─────────────────────────────────
@@ -907,6 +969,7 @@ export default function DashboardPage() {
               gastosPorSucursal={activeData?.gastosPorSucursal ?? {}}
               totalVentas={activeData?.totalVentas ?? 0}
               loading={loading}
+              ventasReferenciales={{ Distribuidora: produccionSummary?.ventasDistribuidora ?? 0 }}
             />
           </div>
           <div className="lg:col-span-1">

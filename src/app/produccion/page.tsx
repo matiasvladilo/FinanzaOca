@@ -40,7 +40,12 @@ interface ControlPanData {
 interface ProduccionData {
   ok: boolean;
   kpi: {
+    /** Venta real del grupo: solo pan a clientes externos. */
     totalVentas: number;
+    /** Venta intercompañía a las sucursales, ya contada como costo de cada una. */
+    ventasInternas: number;
+    /** ventasInternas + totalVentas. Base de los ratios de esta página. */
+    volumenProducido: number;
     totalCostos: number;
     totalMerma:  number;
     rentabilidad: number;
@@ -415,10 +420,10 @@ function ProduccionContenido() {
       {/* ── KPI Cards ────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KPICard
-          label="Ventas totales"
+          label="Ventas externas"
           value={kpi ? fmt(kpi.totalVentas) : '—'}
           sub={kpi
-            ? `ConectOca ${fmt(kpi.totalVentas - (data?.controlPan?.kpi.totalDeudaGenerada ?? 0))} + Pan externo ${fmt(data?.controlPan?.kpi.totalDeudaGenerada ?? 0)}`
+            ? `Única venta real. ConectOca ${fmt(kpi.ventasInternas)} es venta interna: ya la cuenta cada sucursal como costo`
             : undefined}
           icon={TrendingUp}
           color="bg-blue-500"
@@ -427,8 +432,8 @@ function ProduccionContenido() {
         <KPICard
           label="Costos / Insumos"
           value={kpi ? fmt(kpi.totalCostos) : '—'}
-          sub={kpi && kpi.totalVentas > 0
-            ? `${Math.round((kpi.totalCostos / kpi.totalVentas) * 100)}% de ventas`
+          sub={kpi && kpi.volumenProducido > 0
+            ? `${Math.round((kpi.totalCostos / kpi.volumenProducido) * 100)}% del volumen producido`
             : undefined}
           icon={DollarSign}
           color="bg-orange-500"
@@ -437,8 +442,8 @@ function ProduccionContenido() {
         <KPICard
           label="Merma"
           value={kpi ? fmt(kpi.totalMerma) : '—'}
-          sub={kpi && kpi.totalVentas > 0
-            ? `${((kpi.totalMerma / kpi.totalVentas) * 100).toFixed(1)}% de ventas`
+          sub={kpi && kpi.volumenProducido > 0
+            ? `${((kpi.totalMerma / kpi.volumenProducido) * 100).toFixed(1)}% del volumen producido`
             : undefined}
           icon={AlertTriangle}
           color="bg-red-500"
@@ -447,7 +452,7 @@ function ProduccionContenido() {
         <KPICard
           label="Rentabilidad"
           value={kpi ? `${kpi.rentabilidad}%` : '—'}
-          sub="(Ventas - Costos - Merma) / Ventas"
+          sub="(Volumen producido - Costos - Merma) / Volumen producido"
           icon={kpi && kpi.rentabilidad >= 0 ? TrendingUp : TrendingDown}
           color={kpi && kpi.rentabilidad >= 20 ? 'bg-emerald-500' : kpi && kpi.rentabilidad >= 0 ? 'bg-yellow-500' : 'bg-red-500'}
           loading={loading}
@@ -458,7 +463,7 @@ function ProduccionContenido() {
       <div className="rounded-2xl border p-5"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
         <h2 className="text-[14px] font-semibold mb-4" style={{ color: 'var(--text)' }}>
-          Evolución mensual — Ventas vs Costos vs Merma
+          Evolución mensual — Volumen producido vs Costos vs Merma
         </h2>
         {loading
           ? <div className="h-56 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
@@ -473,7 +478,7 @@ function ProduccionContenido() {
                   <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--hover)', radius: 6 }} />
                   <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: '11px', paddingTop: '14px' }}
                     formatter={(v) => <span style={{ color: 'var(--chart-axis)' }}>{v}</span>} />
-                  <Bar dataKey="ventas" name="Ventas"  fill="#3B82F6" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="ventas" name="Volumen producido" fill="#3B82F6" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="costos" name="Costos"  fill="#F97316" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="merma"  name="Merma"   fill="#EF4444" radius={[6, 6, 0, 0]} />
                 </BarChart>
@@ -488,7 +493,10 @@ function ProduccionContenido() {
         <div className="rounded-2xl border p-5"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <h2 className="text-[14px] font-semibold mb-4" style={{ color: 'var(--text)' }}>
-            Ventas por área de producción
+            {/* "Volumen", no "ventas": porArea.ingresos sale de los ítems de
+                ConectOca, o sea incluye la venta intercompañía a las
+                sucursales. Mismo criterio que el gráfico mensual. */}
+            Volumen por área de producción
           </h2>
           {loading
             ? <div className="h-44 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
@@ -837,7 +845,7 @@ function ProduccionContenido() {
           productos={data?.productos ?? []}
           productosPorDia={data?.productosPorDia ?? {}}
           totalUnidades={kpi?.totalUnidades ?? 0}
-          totalVentas={kpi?.totalVentas ?? 0}
+          totalVentas={kpi?.volumenProducido ?? 0}
           totalPedidos={kpi?.totalPedidos ?? 0}
           periodoLabel={periodoLabel}
           agruparPorMes={modoFiltro === 'mes'}

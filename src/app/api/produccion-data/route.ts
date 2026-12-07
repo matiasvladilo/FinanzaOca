@@ -59,9 +59,9 @@ const COLORES = ['#3B82F6', '#8B5CF6', '#10B981', '#F97316', '#EF4444', '#06B6D4
 // relación real está en el dato: todas cuelgan de la categoría "DISTRIBUIDORA"
 // vía parent_id. Se usa esa relación en vez de una lista de nombres, para que
 // una subcategoría nueva quede afuera sola, sin tocar código.
-interface CategoriaRaw { id: string; name: string; parent_id: string | null }
+export interface CategoriaRaw { id: string; name: string; parent_id: string | null }
 
-function esCategoriaDistribuidora(id: string, porId: Map<string, CategoriaRaw>): boolean {
+export function esCategoriaDistribuidora(id: string, porId: Map<string, CategoriaRaw>): boolean {
   let cur = porId.get(id);
   let guard = 0; // corta ante un parent_id circular por dato corrupto
   while (cur && guard++ < 10) {
@@ -118,6 +118,91 @@ export function calcularVentasPorMes(
       const ventasCorregidas = v.ventas - (bebidasPorMes[key] ?? 0) + (panExternoPorMes[key] ?? 0);
       return { key, mes: getMesLabel(parseInt(mes), parseInt(anio)), ventas: ventasCorregidas, pedidos: v.pedidos };
     });
+}
+
+/**
+ * Venta real de Producción por mes: solo el pan a clientes externos.
+ *
+ * Lo que Producción le vende a las sucursales por ConectOca no es venta del
+ * grupo — la sucursal registra esa misma plata como costo propio (proveedor
+ * "Panadería y Pastelería", ver normalizeProveedorName en
+ * src/lib/data/parsers.ts), así que contarla acá la duplicaría. Lo único que
+ * entra plata de afuera es el pan externo (Control Pan).
+ *
+ * Distinta de calcularVentasPorMes, que devuelve el VOLUMEN producido
+ * (interno + externo) y solo sirve para los ratios de la página de Producción.
+ */
+export function calcularVentasExternasPorMes(
+  panExternoPorMes: Record<string, number>,
+): { key: string; mes: string; ventas: number }[] {
+  return Object.entries(panExternoPorMes)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, monto]) => {
+      const [anio, mes] = key.split('-');
+      return { key, mes: getMesLabel(parseInt(mes), parseInt(anio)), ventas: monto };
+    });
+}
+
+// ── KPI de ventas de Producción ──────────────────────────────────────────────
+// Separa los tres números que la página usa y que son fáciles de confundir
+// entre sí (los tres son `number` y tienen nombres parecidos):
+//   - totalVentas:      venta real del grupo = SOLO la externa. La venta a las
+//                       sucursales es intercompañía (el local ya la anota como
+//                       costo propio), así que sumarla la duplicaría.
+//   - ventasInternas:   lo que Producción le factura a las 4 sucursales.
+//   - volumenProducido: interno + externo. Base de TODOS los ratios internos de
+//                       /produccion. Nunca entra en un total consolidado.
+export function calcularKpiVentas(
+  ventasInternas: number,
+  panExterno: number,
+): { totalVentas: number; ventasInternas: number; volumenProducido: number } {
+  return {
+    totalVentas: panExterno,
+    ventasInternas,
+    volumenProducido: ventasInternas + panExterno,
+  };
+}
+
+/**
+ * Parte el gasto de Producción en la porción que SUMA al gasto del grupo y la
+ * que queda como referencia.
+ *
+ * Los insumos de Producción corresponden a TODO lo que horneó, y eso se fue
+ * por dos canales: a las sucursales (venta intercompañía) y a clientes
+ * externos. La parte que fue a las sucursales ya está contada — cada local la
+ * anotó como "Panadería y Pastelería" en sus Facturas —, así que sumarla de
+ * nuevo duplicaría. Pero la parte que se vendió afuera no la anotó nadie más,
+ * y su ingreso sí entra en las ventas del grupo: dejarla afuera haría que ese
+ * pan apareciera sin costo.
+ *
+ * Se reparte en la misma proporción en que se repartió lo producido. El
+ * resultado se ajusta solo: si la venta externa crece, entra más costo, sin
+ * tocar código.
+ */
+export function prorratearGastoProduccion(
+  totalCostos: number,
+  ventasExternas: number,
+  volumenProducido: number,
+): { suma: number; referencial: number } {
+  if (totalCostos <= 0) return { suma: 0, referencial: 0 };
+  // Sin volumen no hay con qué prorratear. Pasa en un período sin ventas pero
+  // con facturas cargadas: todo queda referencial antes que inventar un
+  // reparto, que es el criterio conservador para el total del grupo.
+  if (volumenProducido <= 0) return { suma: 0, referencial: totalCostos };
+  const proporcionExterna = Math.min(1, Math.max(0, ventasExternas / volumenProducido));
+  const suma = totalCostos * proporcionExterna;
+  return { suma, referencial: totalCostos - suma };
+}
+
+// Rentabilidad de Producción: siempre sobre el volumen producido, nunca sobre
+// la venta externa (el costo de los insumos corresponde a todo lo producido).
+export function calcularRentabilidad(
+  volumenProducido: number,
+  totalCostos: number,
+  totalMerma: number,
+): number {
+  if (volumenProducido <= 0) return 0;
+  return Math.round(((volumenProducido - totalCostos - totalMerma) / volumenProducido) * 100);
 }
 
 // ── Rango de fechas ──────────────────────────────────────────────────────────
@@ -196,7 +281,7 @@ async function fetchMerma(local: string, desde: Date, hasta: Date) {
     .filter(r => !filterLocal || r.local.toLowerCase() === filterLocal);
 }
 
-const OCA_BUSINESS_ID = 'd1fa7f40-c5e1-4bc2-9ffc-c8483950b758';
+export const OCA_BUSINESS_ID = 'd1fa7f40-c5e1-4bc2-9ffc-c8483950b758';
 
 // ── Normalización de nombres de categoría ─────────────────────────────────────
 function normalizeCat(name: string): string {
@@ -353,7 +438,7 @@ function coincideNombreProducto(nombreReal: string, query: string): boolean {
  * y opcional, vacío en ~80% de los pedidos. Se abandonó por accountNameMap
  * porque el nombre de la cuenta sí está siempre.)
  */
-function localDePedidoConectOca(nombreCuenta: unknown): string | null {
+export function localDePedidoConectOca(nombreCuenta: unknown): string | null {
   const s = String(nombreCuenta ?? '').trim().toUpperCase();
   if (!s) return null;
   if (s.includes('LA REINA')) return 'La Reina';
@@ -663,24 +748,40 @@ export async function GET(req: NextRequest) {
     // Ventas ConectOca: orders.total como base confiable, menos la parte de
     // Distribuidora (bebidas y el resto de sus subcategorías, calculada por ítems)
     const totalOrdersSum  = orders.reduce((s, o) => s + Number(o.total ?? 0), 0);
+    // Lo que la rama DISTRIBUIDORA vendió por ConectOca en el período. Se
+    // resta de las ventas de Producción porque es reselling de Distribuidora,
+    // no producción propia — y además se devuelve como `ventasDistribuidora`
+    // para poder mostrarla como número referencial en el dashboard: también
+    // es venta intercompañía (el local la anota como compra a "Distribuidora
+    // Oca"), así que se ve pero no suma, igual que la venta interna de
+    // Producción.
     const bebidasItems    = items.reduce((s, item) => {
       const productId = String(item.product_id ?? '');
       const categoria = productCategoryMap[productId] ?? 'Sin área';
       if (!categoriasExcluidas.has(categoria)) return s;
       return s + Number(item.quantity ?? 0) * Number(item.price ?? 0);
     }, 0);
-    const ventasConectOca = totalOrdersSum - bebidasItems;
+    const ventasDistribuidora = bebidasItems;
+    // Venta intercompañía: lo que Producción le vende a las sucursales por
+    // ConectOca, ya neto de la rama Distribuidora (ver esCategoriaDistribuidora).
+    const ventasInternasRaw = totalOrdersSum - bebidasItems;
     const totalPedidos    = orders.length;
     // Pan externo: se usa deuda total generada (= lo vendido, independiente de cobro)
     const panExternoKpi   = controlPan?.kpi.totalDeudaGenerada ?? 0;
-    const totalVentas     = ventasConectOca + panExternoKpi;
-    const rentabilidad    = totalVentas > 0
-      ? Math.round(((totalVentas - totalCostos - totalMerma) / totalVentas) * 100)
-      : 0;
+    const { totalVentas, ventasInternas, volumenProducido } =
+      calcularKpiVentas(ventasInternasRaw, panExternoKpi);
+    const rentabilidad    = calcularRentabilidad(volumenProducido, totalCostos, totalMerma);
+    // Qué parte de los insumos corresponde al pan vendido afuera (la única que
+    // puede sumar al gasto del grupo) y cuál ya pagó el local.
+    const { suma: costoVentaExterna, referencial: costoReferencial } =
+      prorratearGastoProduccion(totalCostos, totalVentas, volumenProducido);
 
-    // ── Ventas por mes: (orders.total - bebidas del mes real) + pan externo del mes ──
+    // ── Series por mes ───────────────────────────────────────────────────────
+    // ventasPorMes = volumen producido, para el gráfico de la página de
+    // Producción. ventasExternasPorMes = lo único que puede sumar al dashboard.
     const panExternoPorMes = controlPan?.deudaPorMes ?? {};
     const ventasPorMes = calcularVentasPorMes(orders, items, productCategoryMap, categoriasExcluidas, panExternoPorMes);
+    const ventasExternasPorMes = calcularVentasExternasPorMes(panExternoPorMes);
 
     // ── Gastos por mes (Facturas) ─────────────────────────────────────────────
     const gastosMesMap: Record<string, { mes: number; anio: number; monto: number }> = {};
@@ -804,9 +905,9 @@ export async function GET(req: NextRequest) {
 
     // ── Variante "mes completo" para el toggle Total/Hasta hoy ─────────────
     const totalCostosFinDeMes  = gastosFinDeMes.reduce((s, r) => s + r.monto, 0);
-    const rentabilidadFinDeMes = totalVentas > 0
-      ? Math.round(((totalVentas - totalCostosFinDeMes - totalMerma) / totalVentas) * 100)
-      : 0;
+    const rentabilidadFinDeMes = calcularRentabilidad(volumenProducido, totalCostosFinDeMes, totalMerma);
+    const { suma: costoVentaExternaFinDeMes, referencial: costoReferencialFinDeMes } =
+      prorratearGastoProduccion(totalCostosFinDeMes, totalVentas, volumenProducido);
     const gastosMesMapFinDeMes: Record<string, { mes: number; anio: number; monto: number }> = {};
     for (const r of gastosFinDeMes) {
       if (!r.mes || !r.anio) continue;
@@ -818,14 +919,24 @@ export async function GET(req: NextRequest) {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, v]) => ({ key, mes: getMesLabel(v.mes, v.anio), monto: v.monto }));
     const finDeMes = {
-      kpi: { totalCostos: totalCostosFinDeMes, rentabilidad: rentabilidadFinDeMes },
+      kpi: {
+        totalCostos: totalCostosFinDeMes,
+        rentabilidad: rentabilidadFinDeMes,
+        costoVentaExterna: costoVentaExternaFinDeMes,
+        costoReferencial: costoReferencialFinDeMes,
+      },
       gastosPorMes: gastosPorMesFinDeMes,
     };
 
     return NextResponse.json({
       ok: true,
-      kpi: { totalVentas, totalCostos, totalMerma, rentabilidad, totalPedidos, totalUnidades },
+      kpi: {
+        totalVentas, ventasInternas, volumenProducido, ventasDistribuidora,
+        totalCostos, costoVentaExterna, costoReferencial,
+        totalMerma, rentabilidad, totalPedidos, totalUnidades,
+      },
       ventasPorMes,
+      ventasExternasPorMes,
       gastosPorMes,
       mermasPorMes,
       topProductos,
@@ -959,7 +1070,10 @@ export async function fetchProduccionForReport(fechaDesde: string, fechaHasta: s
       .sort((a, b) => b.unidades - a.unidades)
       .slice(0, 10);
 
-    return { topProductos, totalPedidos, ventasConectOca, panExterno, totalVentas: ventasConectOca + panExterno, gastos: totalGastos, deudaPendiente };
+    // totalVentas = solo la venta externa, mismo criterio que el dashboard: la
+    // venta a las sucursales por ConectOca ya está contada como costo de cada
+    // una. ventasConectOca se sigue devolviendo aparte, como volumen.
+    return { topProductos, totalPedidos, ventasConectOca, panExterno, totalVentas: panExterno, gastos: totalGastos, deudaPendiente };
   } catch (err) {
     console.error('[produccion-data] fetchProduccionForReport:', err);
     return empty;

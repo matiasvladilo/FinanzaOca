@@ -17,6 +17,7 @@ import {
   ChevronDown, ChevronUp, Calendar, Building2, Settings,
 } from 'lucide-react';
 import { toLocalISODate } from '@/lib/date-utils';
+import { esGastoReferencial } from '@/lib/reports/unidades-referenciales';
 
 // ── Tipos ──────────────────────────────────────────────────────────────────────
 
@@ -758,8 +759,13 @@ function ReportDocument({ data, canAccessGastoFijo = true }: { data: ReportData;
               </thead>
               <tbody>
                 {Object.entries(current.porSucursal).sort(([, a], [, b]) => b.ventas - a.ventas).map(([nombre, d], i) => {
-                  const mPct = d.ventas > 0 ? (d.margen / d.ventas) * 100 : 0;
-                  const idx  = d.ventas > 0 ? (d.gastos / d.ventas) * 100 : 0;
+                  // Unidades referenciales (Producción): su gasto produce lo que
+                  // vendió el local, no lo que vendió afuera, así que
+                  // gasto/venta no significa nada (daría ~2.186%). Van en `—`,
+                  // igual que en ResumenSucursales.
+                  const esRef = esGastoReferencial(nombre);
+                  const mPct = !esRef && d.ventas > 0 ? (d.margen / d.ventas) * 100 : null;
+                  const idx  = !esRef && d.ventas > 0 ? (d.gastos / d.ventas) * 100 : null;
                   const deuda = nombre === 'Producción' ? (deudaPendienteProduccion ?? 0) : 0;
                   return (
                     <tr key={i} style={{ background: i % 2 === 1 ? R.surface : R.bg }}>
@@ -777,9 +783,13 @@ function ReportDocument({ data, canAccessGastoFijo = true }: { data: ReportData;
                       <td style={{ ...tdBase, textAlign: 'right', fontWeight: 700 }}>{fmt(d.ventas)}</td>
                       <td style={{ ...tdBase, textAlign: 'right', color: R.textSub }}>{fmt(d.gastos)}</td>
                       <td style={{ ...tdBase, textAlign: 'right', fontWeight: 600, color: d.margen >= 0 ? R.green : R.red }}>{fmt(d.margen)}</td>
-                      <td style={{ ...tdBase, textAlign: 'right', color: mPct >= 15 ? R.green : mPct >= 0 ? R.amber : R.red }}>{mPct.toFixed(1)}%</td>
+                      <td style={{ ...tdBase, textAlign: 'right', color: mPct === null ? R.textSub : mPct >= 15 ? R.green : mPct >= 0 ? R.amber : R.red }}>
+                        {mPct !== null ? `${mPct.toFixed(1)}%` : '—'}
+                      </td>
                       <td style={{ ...tdBase, textAlign: 'right' }}>
-                        <span style={{ fontWeight: 700, color: idx <= 50 ? R.green : R.red }}>{idx.toFixed(1)}%</span>
+                        {idx !== null
+                          ? <span style={{ fontWeight: 700, color: idx <= 50 ? R.green : R.red }}>{idx.toFixed(1)}%</span>
+                          : <span style={{ color: R.textSub }}>—</span>}
                       </td>
                     </tr>
                   );
@@ -943,7 +953,13 @@ function ReportDocument({ data, canAccessGastoFijo = true }: { data: ReportData;
                     const s  = current.porSucursal[nombre];
                     const gf = gfMap[nombre] ?? 0;
                     const rent = s.ventas - s.gastos - gf;
-                    totV += s.ventas; totGV += s.gastos; totGF += gf;
+                    // El gasto de las unidades referenciales (Producción) se
+                    // sigue mostrando en su fila, pero no entra en el acumulado:
+                    // `current.gastos` tampoco lo incluye, y sumarlo acá
+                    // subestimaría la rentabilidad del grupo en todo el monto
+                    // intercompañía.
+                    totV += s.ventas; totGF += gf;
+                    if (!esGastoReferencial(nombre)) totGV += s.gastos;
                     const rentColor = rent >= 0 ? '#059669' : '#dc2626';
                     return (
                       <tr key={nombre} style={{ background: i % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
@@ -1133,16 +1149,19 @@ function buildReportHTML(data: ReportData): string {
   const sucursalRows = Object.entries(current.porSucursal)
     .sort(([,a],[,b]) => b.ventas - a.ventas)
     .map(([nombre, d], i) => {
-      const mPct = d.ventas > 0 ? (d.margen / d.ventas) * 100 : 0;
-      const idx  = d.ventas > 0 ? (d.gastos  / d.ventas) * 100 : 0;
+      // Unidades referenciales (Producción): gasto/venta no significa nada acá
+      // (ver esGastoReferencial), van en `—` como en la UI y en el correo.
+      const esRef = esGastoReferencial(nombre);
+      const mPct = !esRef && d.ventas > 0 ? (d.margen / d.ventas) * 100 : null;
+      const idx  = !esRef && d.ventas > 0 ? (d.gastos  / d.ventas) * 100 : null;
       return `
         <tr style="background:${i%2===1?'#f8fafc':'#ffffff'}">
           <td style="font-weight:600">${esc(nombre)}</td>
           <td class="right" style="font-weight:700">${esc(fmtHTML(d.ventas))}</td>
           <td class="right" style="color:#475569">${esc(fmtHTML(d.gastos))}</td>
           <td class="right" style="font-weight:600;color:${d.margen>=0?'#059669':'#dc2626'}">${esc(fmtHTML(d.margen))}</td>
-          <td class="right" style="color:${mPct>=15?'#059669':mPct>=0?'#d97706':'#dc2626'}">${mPct.toFixed(1)}%</td>
-          <td class="right" style="font-weight:700;color:${idx<=50?'#059669':'#dc2626'}">${idx.toFixed(1)}%</td>
+          <td class="right" style="color:${mPct===null?'#475569':mPct>=15?'#059669':mPct>=0?'#d97706':'#dc2626'}">${mPct!==null?`${mPct.toFixed(1)}%`:'—'}</td>
+          <td class="right" style="font-weight:700;color:${idx===null?'#475569':idx<=50?'#059669':'#dc2626'}">${idx!==null?`${idx.toFixed(1)}%`:'—'}</td>
         </tr>`;
     }).join('');
 
@@ -1286,7 +1305,10 @@ function buildReportHTML(data: ReportData): string {
       const s  = current.porSucursal[nombre];
       const gf = gfMap[nombre] ?? 0;
       const rent = s.ventas - s.gastos - gf;
-      totV += s.ventas; totGV += s.gastos; totGF += gf;
+      // Mismo criterio que la UI: el gasto referencial se muestra en su fila
+      // pero no entra en el acumulado (ver esGastoReferencial).
+      totV += s.ventas; totGF += gf;
+      if (!esGastoReferencial(nombre)) totGV += s.gastos;
       const rentColor = rent >= 0 ? '#059669' : '#dc2626';
       return `
         <tr style="background:${i%2===1?'#f8fafc':'#ffffff'}">
