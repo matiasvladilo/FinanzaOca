@@ -3,7 +3,16 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
 import type { ProductoDistribuidora } from '@/app/distribuidora/page';
-import { DIAS_COBERTURA_DEFAULT, calcularReposicion } from '@/lib/data/reposicion';
+import {
+  DIAS_COBERTURA_DEFAULT,
+  SIN_PROVEEDOR,
+  TODAS_LAS_CATEGORIAS,
+  TODOS_LOS_PROVEEDORES,
+  calcularReposicion,
+  costoUnitarioMostrado,
+  filtrarPorCategoriaYProveedor,
+} from '@/lib/data/reposicion';
+import type { ProveedorPrecio } from '@/lib/data/proveedores';
 
 const fmtFull = (v: number) => `$${Math.round(v).toLocaleString('es-CL')}`;
 const fmtNum = (v: number) =>
@@ -26,8 +35,8 @@ interface Fila {
   sugerido: number;
   /** Lo que salió la última compra de este producto. null si nunca se compró. */
   ultimoCosto: number | null;
-  /** Lo que costaría pedir `sugerido` a ese último costo. */
-  costoLinea: number | null;
+  categoria: string | null;
+  proveedores: ProveedorPrecio[];
 }
 
 /**
@@ -43,16 +52,22 @@ type FilaConMovimiento = Fila & { diasRestantes: number };
 const tieneMovimiento = (f: Fila): f is FilaConMovimiento => f.diasRestantes !== null;
 
 export default function ReposicionTab({
-  catalogo, velocidad, ventanaDias, loading,
+  catalogo, velocidad, ventanaDias, sinMatch, filasInvalidas, loading,
 }: {
   catalogo: ProductoDistribuidora[];
   velocidad: Record<string, number>;
   ventanaDias: number;
+  /** Filas de la planilla cuyo código no corresponde a ningún producto. */
+  sinMatch: number;
+  /** Filas de la planilla con algo escrito pero sin código o sin proveedor. */
+  filasInvalidas: number;
   loading: boolean;
 }) {
-  const [diasCobertura, setDiasCobertura] = useState(DIAS_COBERTURA_DEFAULT);
+  const [diasCobertura, setDiasCobertura]   = useState(DIAS_COBERTURA_DEFAULT);
+  const [categoriaFiltro, setCategoriaFiltro] = useState(TODAS_LAS_CATEGORIAS);
+  const [proveedorFiltro, setProveedorFiltro] = useState(TODOS_LOS_PROVEEDORES);
 
-  const { aPedir, sinMovimiento } = useMemo(() => {
+  const { aPedir, sinMovimiento, categorias, proveedores } = useMemo(() => {
     // Solo productos que se reponen: los de stock ilimitado o sin seguimiento
     // no tienen nada que pedir (ver trackStock en el API).
     const elegibles = catalogo.filter(p => p.trackStock);
@@ -73,7 +88,8 @@ export default function ReposicionTab({
         // con `costoUnitario` las filas de arriba de la tabla salían todas
         // sin precio, que es justo donde hace falta.
         ultimoCosto: p.ultimoCosto,
-        costoLinea: p.ultimoCosto !== null ? sugerido * p.ultimoCosto : null,
+        categoria: p.categoria,
+        proveedores: p.proveedores,
       };
     });
 
@@ -84,15 +100,32 @@ export default function ReposicionTab({
       // Orden por urgencia: primero lo que se acaba antes.
       aPedir: conMovimiento.sort((a, b) => a.diasRestantes - b.diasRestantes),
       sinMovimiento: sin.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      // Las opciones de los filtros salen de TODAS las filas elegibles, no de
+      // las visibles: si salieran de las visibles, elegir un filtro vaciaría
+      // el otro y no se podría volver atrás.
+      categorias: [...new Set(filas.map(f => f.categoria).filter((c): c is string => !!c))]
+        .sort((a, b) => a.localeCompare(b, 'es')),
+      proveedores: [...new Set(filas.flatMap(f => f.proveedores.map(p => p.proveedor)))]
+        .sort((a, b) => a.localeCompare(b, 'es')),
     };
   }, [catalogo, velocidad, diasCobertura]);
 
-  const visibles       = aPedir;
-  const sinMovVisibles = sinMovimiento;
+  // Los filtros aplican a las DOS secciones: elegir un proveedor y seguir
+  // viendo abajo los productos sin movimiento de todos sería desconcertante.
+  const visibles       = filtrarPorCategoriaYProveedor(aPedir, categoriaFiltro, proveedorFiltro);
+  const sinMovVisibles = filtrarPorCategoriaYProveedor(sinMovimiento, categoriaFiltro, proveedorFiltro);
 
-  const conSugerido = visibles.filter(f => f.sugerido > 0);
-  const costoTotal  = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
-  const sinCosto    = conSugerido.filter(f => f.costoLinea === null).length;
+  // El costo depende del filtro de proveedor, así que se resuelve acá y no en
+  // el useMemo de arriba: cambiar de proveedor cambia el precio de cada línea
+  // sin que cambie el catálogo.
+  const conSugerido = visibles
+    .filter(f => f.sugerido > 0)
+    .map(f => {
+      const { costo, etiqueta } = costoUnitarioMostrado(f.proveedores, f.ultimoCosto, proveedorFiltro);
+      return { ...f, costoUnit: costo, etiquetaCosto: etiqueta, costoLinea: costo !== null ? f.sugerido * costo : null };
+    });
+  const costoTotal = conSugerido.reduce((s, f) => s + (f.costoLinea ?? 0), 0);
+  const sinCosto   = conSugerido.filter(f => f.costoLinea === null).length;
 
   if (loading) {
     return <div className="h-96 rounded-2xl animate-pulse" style={{ background: 'var(--border)' }} />;
@@ -115,11 +148,61 @@ export default function ReposicionTab({
             style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
           />
         </div>
+        <div>
+          <label className="block text-[11px] font-medium uppercase tracking-wide mb-1"
+            style={{ color: 'var(--text-3)' }}>
+            Categoría
+          </label>
+          <select
+            value={categoriaFiltro}
+            onChange={e => setCategoriaFiltro(e.target.value)}
+            className="w-full sm:w-44 px-3 py-1.5 rounded-lg text-[13px] border"
+            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
+          >
+            <option value={TODAS_LAS_CATEGORIAS}>Todas</option>
+            {categorias.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium uppercase tracking-wide mb-1"
+            style={{ color: 'var(--text-3)' }}>
+            Proveedor
+          </label>
+          <select
+            value={proveedorFiltro}
+            onChange={e => setProveedorFiltro(e.target.value)}
+            className="w-full sm:w-48 px-3 py-1.5 rounded-lg text-[13px] border"
+            style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
+          >
+            <option value={TODOS_LOS_PROVEEDORES}>Todos</option>
+            <option value={SIN_PROVEEDOR}>Sin proveedor asignado</option>
+            {proveedores.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+
         <p className="text-[11px] flex-1 sm:text-right" style={{ color: 'var(--text-3)' }}>
           Stock de ahora y velocidad de los últimos {ventanaDias} días.<br />
           No responde al filtro de período de arriba.
         </p>
       </div>
+
+      {(sinMatch > 0 || filasInvalidas > 0) && (
+        <p className="text-[12px] flex items-center gap-1.5 px-1" style={{ color: 'var(--text-3)' }}>
+          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+          {sinMatch > 0 && (
+            <span>
+              {sinMatch} {sinMatch === 1 ? 'fila' : 'filas'} de la planilla de proveedores
+              {sinMatch === 1 ? ' no coincide' : ' no coinciden'} con ningún producto.
+            </span>
+          )}
+          {filasInvalidas > 0 && (
+            <span>
+              {filasInvalidas} {filasInvalidas === 1 ? 'fila' : 'filas'} sin código o sin proveedor.
+            </span>
+          )}
+        </p>
+      )}
 
       {/* Resumen del pedido */}
       <div className="rounded-2xl border p-4 flex flex-wrap items-center gap-x-8 gap-y-2"
@@ -148,7 +231,7 @@ export default function ReposicionTab({
         </h2>
         {visibles.length === 0 ? (
           <p className="text-center py-10 text-[13px]" style={{ color: 'var(--text-3)' }}>
-            Sin productos con movimiento en el período
+            Sin productos para estos filtros
           </p>
         ) : (
           <div className="overflow-x-auto -mx-5 px-5">
@@ -166,7 +249,14 @@ export default function ReposicionTab({
                 </tr>
               </thead>
               <tbody>
-                {visibles.map(f => {
+                {/* `conCosto` y no `visibles`: el costo de cada línea depende
+                    del proveedor elegido, así que se resuelve antes de pintar.
+                    Incluye también las filas con sugerido 0, para que la tabla
+                    siga mostrando todo lo visible y no solo lo que se pide. */}
+                {visibles.map(fv => {
+                  const { costo, etiqueta } = costoUnitarioMostrado(fv.proveedores, fv.ultimoCosto, proveedorFiltro);
+                  const f = { ...fv, costoUnit: costo, etiquetaCosto: etiqueta,
+                              costoLinea: costo !== null ? fv.sugerido * costo : null };
                   const urgente = f.diasRestantes <= diasCobertura;
                   return (
                     <tr key={f.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
@@ -181,7 +271,12 @@ export default function ReposicionTab({
                         {f.sugerido > 0 ? fmtNum(f.sugerido) : '—'}
                       </td>
                       <td className="py-2 text-right" style={{ color: 'var(--text-3)' }}>
-                        {f.ultimoCosto !== null ? fmtFull(f.ultimoCosto) : '—'}
+                        {f.costoUnit !== null ? fmtFull(f.costoUnit) : '—'}
+                        {f.etiquetaCosto && (
+                          <span className="ml-1 text-[10px]" title="El más barato de los proveedores cargados">
+                            {f.etiquetaCosto}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 text-right" style={{ color: 'var(--text-2)' }}>
                         {f.costoLinea !== null && f.sugerido > 0 ? fmtFull(f.costoLinea) : '—'}
