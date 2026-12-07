@@ -296,6 +296,12 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
  * trata como "no hay datos cargados", no como un fallo: el panel tiene que
  * funcionar igual mientras la planilla se arma. Eso es distinto de un error de
  * ConectOca, que sí se reporta — ver `sinRomper` en el GET.
+ *
+ * Sin caché, esto le pegaba a Sheets en CADA request: `readSheet` reintenta 3
+ * veces (con esperas de 1s y 2s) antes de lanzar, y un rango inválido no es un
+ * error transitorio — los tres intentos fallan siempre mientras la pestaña no
+ * exista. El llamador la envuelve con `withCacheSWR`, igual que el resto de
+ * los bloques de este módulo.
  */
 async function fetchProveedoresSheet(): Promise<{
   pares: ReturnType<typeof parsearProveedoresSheet>['pares'];
@@ -309,7 +315,9 @@ async function fetchProveedoresSheet(): Promise<{
     filas = await readSheet(config.id, 'Proveedores!A1:Z2000');
   } catch (err) {
     // El caso esperado mientras la planilla no tenga la pestaña. Se loguea para
-    // poder distinguirlo de una pestaña vacía si alguna vez hay que depurarlo.
+    // poder distinguirlo de una pestaña vacía si alguna vez hay que depurarlo;
+    // con el caché puesto esto ya no se repite en cada request, solo cuando
+    // vence el TTL o arranca el proceso.
     console.warn('[distribuidora-data] no se pudo leer la pestaña Proveedores:',
       err instanceof Error ? err.message : err);
     return { pares: [], filasInvalidas: 0 };
@@ -581,8 +589,13 @@ export async function GET(req: NextRequest) {
       );
 
       // La planilla es una fuente aparte de ConectOca: que no esté cargada no es
-      // un fallo del panel, así que esto va fuera de `sinRomper`.
-      const { pares, filasInvalidas: proveedoresFilasInvalidas } = await fetchProveedoresSheet();
+      // un fallo del panel, así que esto va fuera de `sinRomper`. Se cachea
+      // igual que el resto de los bloques: sin esto, mientras la pestaña
+      // `Proveedores` no exista, cada carga del panel se comía los 3 reintentos
+      // de `readSheet` (~3s) para no traer nada.
+      const { pares, filasInvalidas: proveedoresFilasInvalidas } = await withCacheSWR(
+        `${CACHE_PREFIX}:proveedores`, () => fetchProveedoresSheet(),
+      );
       const { catalogo: catalogoConProveedores, sinMatch: proveedoresSinMatch } =
         cruzarProveedores(catalogo, pares);
 
