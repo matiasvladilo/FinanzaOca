@@ -46,6 +46,12 @@ import {
   type CategoriaRaw,
 } from '@/app/api/produccion-data/route';
 import { VENTANA_VELOCIDAD_DIAS, calcularVelocidadDiaria } from '@/lib/data/reposicion';
+import {
+  cruzarProveedores,
+  parsearProveedoresSheet,
+  type ProveedorPrecio,
+} from '@/lib/data/proveedores';
+import { readSheet } from '@/lib/google-sheets';
 import { limitesUtcDelRango } from '@/lib/date-utils';
 
 const CACHE_PREFIX = 'distribuidora-v1';
@@ -85,6 +91,14 @@ export interface ProductoDistribuidora {
   costoUnitario: number | null;
   /** Costo del último lote, tenga saldo o no: lo que salió la última compra. */
   ultimoCosto: number | null;
+  /** Nombre de la subcategoría de Distribuidora (Abarrotes, Lácteos, …). */
+  categoria: string | null;
+  /**
+   * A qué proveedores se le puede comprar, del más barato al más caro. Sale de
+   * la pestaña `Proveedores` de la planilla, cargada a mano. Lista vacía = no
+   * se cargó ninguno todavía.
+   */
+  proveedores: ProveedorPrecio[];
 }
 
 /**
@@ -245,6 +259,11 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
     }
   }
 
+  // category_id → nombre de la subcategoría, para poder filtrar por rubro en
+  // la solapa Reposición. `categorias` ya se trajo arriba para resolver la
+  // rama de Distribuidora, así que no cuesta una consulta extra.
+  const nombrePorCategoria = new Map(categorias.map(c => [c.id, c.name.trim()]));
+
   return productos
     .filter(p => idsDistribuidora.has(String(p.category_id ?? '')))
     .map(p => {
@@ -260,9 +279,43 @@ async function fetchCatalogoDistribuidora(): Promise<ProductoDistribuidora[]> {
         trackStock: Boolean(p.track_stock) && !p.unlimited_stock,
         costoUnitario: costo ? costo.costo : null,
         ultimoCosto: ultimo ? ultimo.costo : null,
+        categoria: nombrePorCategoria.get(String(p.category_id ?? '')) ?? null,
+        // Lo llena el cruce con la planilla, fuera de esta función: acá no hay
+        // nada que leer de ConectOca para esto.
+        proveedores: [] as ProveedorPrecio[],
       };
     })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/**
+ * Pares producto+proveedor cargados a mano en la pestaña `Proveedores` de la
+ * planilla de Distribuidora.
+ *
+ * Si la pestaña todavía no existe, Google devuelve un error de rango y acá se
+ * trata como "no hay datos cargados", no como un fallo: el panel tiene que
+ * funcionar igual mientras la planilla se arma. Eso es distinto de un error de
+ * ConectOca, que sí se reporta — ver `sinRomper` en el GET.
+ */
+async function fetchProveedoresSheet(): Promise<{
+  pares: ReturnType<typeof parsearProveedoresSheet>['pares'];
+  filasInvalidas: number;
+}> {
+  const config = getDistribuidoraConfig();
+  if (!config) return { pares: [], filasInvalidas: 0 };
+
+  let filas: string[][];
+  try {
+    filas = await readSheet(config.id, 'Proveedores!A1:Z2000');
+  } catch (err) {
+    // El caso esperado mientras la planilla no tenga la pestaña. Se loguea para
+    // poder distinguirlo de una pestaña vacía si alguna vez hay que depurarlo.
+    console.warn('[distribuidora-data] no se pudo leer la pestaña Proveedores:',
+      err instanceof Error ? err.message : err);
+    return { pares: [], filasInvalidas: 0 };
+  }
+
+  return parsearProveedoresSheet(filas);
 }
 
 // ── Ventas de Distribuidora (ConectOca) ──────────────────────────────────────
@@ -527,8 +580,16 @@ export async function GET(req: NextRequest) {
         0,
       );
 
+      // La planilla es una fuente aparte de ConectOca: que no esté cargada no es
+      // un fallo del panel, así que esto va fuera de `sinRomper`.
+      const { pares, filasInvalidas: proveedoresFilasInvalidas } = await fetchProveedoresSheet();
+      const { catalogo: catalogoConProveedores, sinMatch: proveedoresSinMatch } =
+        cruzarProveedores(catalogo, pares);
+
       respuesta.kpi = { ...hastaHoy.kpi, valorStock, totalVentas: ventas.total };
-      respuesta.catalogo = catalogo;
+      respuesta.catalogo = catalogoConProveedores;
+      respuesta.proveedoresSinMatch = proveedoresSinMatch;
+      respuesta.proveedoresFilasInvalidas = proveedoresFilasInvalidas;
       respuesta.ventas = ventas;
       respuesta.velocidad = velocidad;
       respuesta.ventanaVelocidadDias = VENTANA_VELOCIDAD_DIAS;
