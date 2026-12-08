@@ -282,7 +282,7 @@ function ProduccionContenido() {
   const kpi = data?.kpi;
 
   return (
-    <div className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6"
+    <main className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6"
       style={{ background: 'var(--bg)' }}>
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
@@ -852,6 +852,6 @@ function ProduccionContenido() {
           cargando={loading}
         />
       )}
-    </div>
+    </main>
   );
 }

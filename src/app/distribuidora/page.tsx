@@ -262,7 +262,7 @@ function DistribuidoraContenido() {
   const diferencia = (kpi?.totalVentas ?? 0) - (kpi?.totalGastos ?? 0);
 
   return (
-    <div className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6" style={{ background: 'var(--bg)' }}>
+    <main className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6" style={{ background: 'var(--bg)' }}>
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -452,6 +452,6 @@ function DistribuidoraContenido() {
           loading={loading}
         />
       )}
-    </div>
+    </main>
   );
 }
