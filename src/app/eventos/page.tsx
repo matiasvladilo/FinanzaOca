@@ -140,7 +140,7 @@ export default function EventosPage() {
   const MAX_CHIPS = 3;
 
   return (
-    <div className="min-h-screen p-4 sm:p-6" style={{ background: 'var(--bg)' }}>
+    <main className="min-h-screen p-4 sm:p-6" style={{ background: 'var(--bg)' }}>
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div className="mb-4 flex flex-col gap-3">
@@ -489,7 +489,7 @@ export default function EventosPage() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 

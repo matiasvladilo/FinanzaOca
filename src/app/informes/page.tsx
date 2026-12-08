@@ -1706,7 +1706,7 @@ export default function InformesPage() {
   }, []);
 
   return (
-    <div className="min-h-screen px-4 md:px-8 py-6 max-w-6xl mx-auto">
+    <main className="min-h-screen px-4 md:px-8 py-6 max-w-6xl mx-auto">
       {/* Header de página */}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center">
@@ -1853,6 +1853,6 @@ export default function InformesPage() {
       {showEmailModal && reportData && (
         <EmailModal reportData={reportData} onClose={() => setShowEmailModal(false)} />
       )}
-    </div>
+    </main>
   );
 }
