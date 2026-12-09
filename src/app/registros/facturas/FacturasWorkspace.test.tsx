@@ -49,11 +49,14 @@ function mockedApi(
 }
 
 async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) {
+  // Las fechas se calculan sobre el mes real: un vencimiento de otro mes frena
+  // el primer envío y pide confirmación, así que una fecha fija convertiría a
+  // cada prueba que guarda en una bomba de tiempo.
   // La fecha de ingreso llega precargada con hoy: hay que vaciarla antes de
   // escribir una distinta, o el valor queda inválido.
   await user.clear(screen.getByLabelText('Fecha de ingreso'));
-  await user.type(screen.getByLabelText('Fecha de ingreso'), '2026-11-26');
-  await user.type(screen.getByLabelText('Fecha de vencimiento'), '2026-11-24');
+  await user.type(screen.getByLabelText('Fecha de ingreso'), diaQuinceDesplazado(0));
+  await user.type(screen.getByLabelText('Fecha de vencimiento'), diaQuinceDesplazado(0));
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Proveedor ficticio');
   await user.type(screen.getByLabelText('Total factura (CLP)'), '15000');
 }
