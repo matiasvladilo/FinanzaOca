@@ -55,7 +55,7 @@ Cada una costó un ciclo de depuración:
 - **`FORCE ROW LEVEL SECURITY` alcanza al dueño de la tabla.** Las funciones `SECURITY DEFINER` corren como dueño, así que FORCE las bloquea. La barrera real para el cliente es la ausencia de `GRANT INSERT` y `UPDATE`.
 - **Un input controlado rompe `form.reset()`.** El selector del catálogo va sin controlar, con escucha del evento `reset`.
 - **El linter rechaza llamar desde un efecto a una función externa con `setState`.** El patrón del repo es definir la función `async` dentro del efecto, como en `InvoiceHistory`.
-- **`vi.useFakeTimers()` y `userEvent` se cuelgan juntos.** Para fechas en pruebas con interacción, calcular respecto del mes real.
+- **`vi.useFakeTimers()` y `userEvent` se cuelgan juntos.** Para fechas en pruebas con interacción, calcular respecto del mes real. Tres pruebas de `FacturasWorkspace` no lo hicieron y caducaron solas al cambiar de mes: su vencimiento fijo de noviembre pasó a caer fuera del mes en curso, el primer envío empezó a pedir confirmación y el guardado nunca ocurrió. Se corrigió el 9 de diciembre usando el ayudante `diaQuinceDesplazado` que el mismo archivo ya tenía.
 - **Las opciones de un `<datalist>` están ocultas** para Testing Library: se leen del DOM.
 - **La fecha local no se arma con `toISOString()`**: devuelve UTC y en Chile adelanta un día desde las 21:00.
 - **`npx tsc` se cuelga** en el sandbox; usar `node node_modules/typescript/bin/tsc`.
@@ -83,7 +83,7 @@ Entrar a `http://127.0.0.1:3100/registros` con una cuenta de administrador.
 
 ## Qué sigue
 
-- [ ] **Entrar y probar el circuito del catálogo.** Quedó sin verificación manual: iniciar sesión requiere credenciales. Cargar un proveedor nuevo desde Facturas, verlo pendiente en `/registros/catalogos`, y fusionar dos variantes del mismo nombre ejercita las tres acciones.
+- [x] **Probar el circuito del catálogo en staging.** Se agregaron dos variantes ficticias desde Facturas. Ambas aparecieron pendientes en `/registros/catalogos`. Se aprobó la entrada principal, se fusionó la variante y se verificó que el selector de Facturas solo ofreciera la entrada principal entre las dos probadas.
 - [ ] **Sembrar los catálogos.** Exportar las filas de las planillas a un JSON y correr `node scripts/extraer-catalogos.mjs <filas.json> <salida.json>`. Devuelve cuántos valores hay y cuántos tienen más de una variante, que es el número que nunca se pudo medir. Necesita credenciales de Google Sheets, así que no corre en el worktree aislado. Revisar la salida antes de cargar nada.
 - [ ] **Rotar `CRON_SECRET`** después de desplegar el arreglo del cron.
 - [ ] Confirmar el destino definitivo de los registros y las fechas de corte reales por sucursal. Las actuales son ficticias: 1 de septiembre para La Reina y Producción, 3 para Bilbao.

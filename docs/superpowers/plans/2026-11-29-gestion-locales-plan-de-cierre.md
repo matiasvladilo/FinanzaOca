@@ -1,0 +1,107 @@
+# Plan de cierre de Gestión de Locales
+
+**Objetivo** · Poner Gestión de Locales en operación con un catálogo de proveedores revisado, registros nuevos en Supabase y cifras conciliadas con el histórico. El alcance de cierre incluye el primer ciclo operativo y la validación de informes programados.
+
+**Arquitectura** · Google Sheets aporta el histórico y Supabase recibe los registros nuevos desde el corte de cada sucursal. La agrupación de proveedores en análisis usa equivalencias aprobadas y conserva el texto original en el historial. El despliegue se apoya en Next.js, Supabase con RLS, Netlify y Resend.
+
+**Punto de partida al 29 de noviembre de 2026** · `codex/gestion-locales`, con el fix de costos de Producción `28736ae` en local. Facturas, Traspasos, Cierre de Caja, Merma e Historial ya funcionan en el entorno aislado. Se verificó manualmente el alta, aprobación y fusión de proveedores ficticios en staging. La última ejecución local aprobó 359 pruebas Vitest y 53 de scripts, además de TypeScript y lint dirigido. Cinco pruebas remotas quedaron omitidas.
+
+Las asignaciones son por rol. Confirmar una persona para Finanzas, una por sucursal y una para infraestructura antes del piloto.
+
+| Orden | Frente | Responsable propuesto | Hito de salida |
+| --- | --- | --- | --- |
+| 1 | Preparar y aprobar el maestro de proveedores | Desarrollo prepara, Finanzas decide | Lista de nombres oficiales y equivalencias revisadas |
+| 2 | Cargar catálogos y validar agrupación histórica | Desarrollo + Finanzas | Catálogo usable y rankings conciliados |
+| En paralelo con 1 y 2 | Confirmar destino y preparar la conexión de despliegue | Infraestructura + Desarrollo + Finanzas | Aplicación desplegable con fuentes reales y permisos verificados |
+| 3 | Conciliar cada corte y ejecutar piloto | Finanzas + responsables de sucursal | Cifras aprobadas y flujos aceptados por rol |
+| 4 | Habilitar operación, validar informes y cerrar | Infraestructura + Finanzas + responsables de sucursal | Primer ciclo conciliado y entrega de prueba confirmada |
+
+## 1. Construir el maestro de proveedores
+
+- [ ] **P1. Exportar e inventariar.** Desde el entorno autorizado de lectura, exportar `Facturas` de La Reina, Providencia (PV), Puente (PT), Bilbao y Producción por el período que Finanzas usa para comparar. Incluir Distribuidora como fuente de revisión si Finanzas quiere compartir el maestro con sus rankings. Inventariar además las entradas del catálogo y los proveedores de las facturas registradas en el entorno de destino, cuando existan. Registrar fuente, pestaña, fecha de exportación, rango y conteo de filas. Conservar por fila el texto de proveedor, origen, referencia de fila, importe y RUT únicamente si existe y está disponible para este uso. Guardar el material en una ubicación autorizada fuera de Git.
+- [x] **P2. Obtener la primera lista.** Se ejecutó `node scripts/extraer-catalogos.mjs <filas.json> <salida.json>` sobre el inventario de Sheets. Se conciliaron 10.777 filas: 10.775 con proveedor, 2 sin proveedor. Los 373 textos originales quedaron en 284 grupos por mayúsculas y espacios, 66 con más de una variante.
+- [x] **P3. Generar sugerencias por lote.** `node scripts/revisar-proveedores.mjs <filas.json> <directorio-privado-existente>` genera un documento de revisión y un JSON. Distingue RUT validado, coincidencias normalizadas, posibles errores de escritura y referencias internas. Mantiene las decisiones pendientes y ordena por monto y frecuencia, con referencias de fila. El inventario inicial produjo 18 pares, cuatro de posibles referencias internas, cinco por nombre normalizado y nueve por posible error de escritura. Repetir el análisis si se incorporan más fuentes o se acota el período.
+- [x] **P3b. Medir qué falta contra el catálogo cargado.** `node scripts/pendientes-proveedores.mjs <filas.json> <catalogo.json> <directorio-privado>` cruza el inventario con el catálogo de staging por la clave del índice único y produce la tabla de decisión de P4 con la columna de vigencia ya calculada. Avisa además de entradas aprobadas que se parecen entre sí y de las que el inventario no respalda, que es donde aparecen las variantes de QA.
+- [ ] **P4. Aprobar la lista con Finanzas.** Entregar una tabla con `variante`, `proveedor canónico`, `origen`, `apariciones`, `monto`, `evidencia`, `decisión`, `revisor` y `motivo`. Empezar por candidatos de mayor monto y frecuencia. Resolver cada grupo como fusionar, mantener separado o aplazar con responsable. Conservar el texto original para los casos aplazados. Verificar que cada variante aprobada apunte a una sola entrada canónica y que las entradas que representen entidades distintas queden separadas. Finanzas aprueba el lote y su cobertura, medida por filas y monto.
+
+**Terminado cuando** Finanzas tiene una lista explícita de equivalencias aprobadas, nombres independientes y casos aplazados. El número de candidatos de revisión se obtiene en P2 y P3.
+
+### Inventario inicial de Sheets del 29 de noviembre de 2026
+
+Se tomó todo el histórico disponible de `Facturas` para la primera revisión. El período de comparación y el cruce con los proveedores del destino Supabase quedan por confirmar con Finanzas e Infraestructura. Distribuidora queda pendiente de decisión de alcance. Se consultaron las columnas B, E, H e I por planilla y se conservaron las filas con proveedor o monto distinto de cero. Se encontraron cuatro filas sin vencimiento interpretable y catorce sin monto. La revisión usa el importe disponible para priorizar y no constituye una conciliación contable del período.
+
+| Sucursal | Filas consultadas | Filas en inventario | Grupos de proveedor | Sin proveedor | Vencimientos observados |
+| --- | ---: | ---: | ---: | ---: | --- |
+| La Reina | 2–5.257 | 3.175 | 111 | 0 | 2025-11-03 a 2026-12-28 |
+| PV | 2–2.969 | 1.978 | 89 | 0 | 2025-11-03 a 2027-01-07 |
+| PT | 2–4.010 | 3.061 | 79 | 1 | 2025-03-03 a 2026-12-24 |
+| Bilbao | 2–3.024 | 1.848 | 73 | 1 | 2025-11-01 a 2026-12-27 |
+| Producción | 3–990 | 715 | 59 | 0 | 2025-11-23 a 2026-12-26 |
+
+Los grupos por sucursal comparten nombres. Las filas originales y la lista de revisión se guardaron en un directorio local privado fuera del repositorio. El material del 29 de noviembre se perdió al cerrar la sesión, así que desde el 9 de diciembre vive en `~/.local/share/finanzaoca-gestion-locales/`, con permisos `700` y cada archivo en `600`. Contiene el inventario de filas, la lista de revisión, la lectura del catálogo de staging y el documento de pendientes. Nada de eso entra al repositorio; para regenerarlo hacen falta las credenciales de Google Sheets.
+
+### Primer lote confirmado
+
+Matías confirmó ocho grupos, incluidos Panadería y Pastelería y Distribuidora Oca. Se simularon 21 altas, 8 aprobaciones y 13 fusiones con `scripts/simular-lote-proveedores.mjs` sobre una lectura del catálogo de staging. El resultado fue cero conflictos y cero operaciones adicionales en una segunda pasada simulada.
+
+El lote combinado de ocho grupos confirmados y 60 grupos de mayúsculas o espacios se aplicó el 29 de noviembre mediante la API del preview de staging. La lectura posterior verificó 68 nombres aprobados, 13 variantes fusionadas a sus destinos y las dos entradas previas conservadas. Matías confirmó después los cuatro pares pendientes. Se aplicó y verificó un segundo lote con cuatro aprobaciones y cuatro fusiones. El total cargado en staging es de 72 nombres aprobados y 17 variantes fusionadas, además de las dos entradas previas. Quedan por definir los proveedores vigentes del resto del inventario, probar los selectores con ambos roles y agrupar los proveedores en informes históricos.
+
+### Lo que falta decidir, medido el 9 de diciembre de 2026
+
+Se reexportó el inventario completo de `Facturas` y se cruzó con el catálogo leído de la rama `gestion-locales-staging`. El inventario creció a 11.094 filas con proveedor y 286 nombres, 319 filas más que el 29 de noviembre. El catálogo de staging confirmó 73 entradas aprobadas y 18 descartadas, de las cuales una de cada grupo es la variante ficticia de QA.
+
+| Medida | Valor |
+| --- | ---: |
+| Nombres del inventario | 286 |
+| Ya aprobados | 70 |
+| Ya fusionados | 17 |
+| **Por decidir** | **199** |
+| Filas cubiertas por el catálogo | 8.547 de 11.094 (77,0 %) |
+| Monto cubierto por el catálogo | 1.082.267.912 de 1.361.867.408 CLP (79,5 %) |
+| Monto por decidir | 279.150.095 CLP |
+
+Los 87 nombres resueltos cubren cerca del 80 % del gasto: lo que falta es la cola larga. De los 199 por decidir, 122 tienen facturas de los últimos tres meses y 77 no. Los diez primeros por monto concentran la mitad de lo pendiente, encabezados por `san cristobal` con 67.098.487 CLP en 59 facturas de PV y Producción, vigente hasta enero de 2027.
+
+Dos puntos que la revisión anterior no podía ver y conviene llevar a Finanzas:
+
+- **`PALTA` y `PALTAS`, y `VERDURA` y `VERDURAS`, están aprobados por separado.** Son singular y plural del mismo valor. Las heurísticas del 29 de noviembre no los proponen porque el chequeo de digitación exige al menos ocho caracteres y `nameKey` no normaliza el plural. El cruce ahora los marca con la evidencia `singular y plural`.
+- **Varios nombres del catálogo son productos, no proveedores** (`PALTA`, `VERDURA`, `Huevos`, `Aceituna`, `Cabritas`, `PILAS`, `AGUA BIDON`, `MANI CONFITADO`, `Frutos Secos`), y entre los pendientes hay proveedores reales con el mismo producto en el nombre, como `PALTA RODITO` y `RICARDO PALTAS`. Decidir si esas entradas genéricas se conservan o se mapean a proveedores reales cambia el ranking histórico y conviene resolverlo antes de C3.
+
+El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con una entrada ya aprobada: los dos lotes anteriores ya absorbieron esas equivalencias.
+
+## 2. Cargar y verificar catálogos
+
+- [ ] **C1. Preparar una carga idempotente.** Usar `src/lib/gestion-locales/catalogo-store.ts` y `supabase/migrations/20261128120000_gestion_locales_catalogos.sql` como contrato. Preparar una simulación que liste altas, aprobaciones, fusiones, entradas existentes y conflictos. Usar coincidencia exacta con la clave normalizada del catálogo. Si hace falta automatizar, usar operaciones administrativas auditadas y destino explícito. Cada fusión debe apuntar a una entrada aprobada del mismo catálogo y quedar registrada con su motivo. Ejecutar dos veces en staging y comprobar que la segunda pasada no agrega entradas ni eventos duplicados. Excluir variantes de QA de la lista que se promueve.
+- [ ] **C2. Validar con los usuarios que registran.** Cargar primero una muestra aprobada en staging y probarla desde Facturas con un administrador y un perfil local. Buscar por nombre, seleccionar un proveedor frecuente y comprobar que una variante fusionada ya no se ofrece. Probar el flujo de alta pendiente para un proveedor nuevo y acordar quién revisa la cola de Catálogos y con qué frecuencia. Cargar el resto del lote de proveedores en staging tras aprobar la muestra. Guardar el resumen de la simulación y el resultado efectivo.
+- [ ] **C3. Unificar los rankings históricos.** La fusión actual retira una variante del selector; la agrupación de los registros ya guardados requiere una capa de lectura. Propuesta para el cierre: resolver por equivalencias aprobadas antes de agrupar, con un único criterio para Sheets y Supabase. Inventariar consumidores en `src/app/api/ventas/handler.ts`, `src/lib/data/gastos.ts`, `src/app/api/produccion-data/handler.ts`, `src/app/api/distribuidora-data/route.ts` y `src/app/api/informes/generate/handler.ts`. Revisar también los filtros que identifican Distribuidora Oca y otras compras internas. Conservar el texto original en los registros e historial, y usar el nombre canónico en análisis. Validar destinos inválidos o ciclos y mantener visible la variante original si no hay una equivalencia aprobada. Probar con dos variantes de una entidad, dos entidades parecidas, un proveedor desconocido y un traspaso.
+- [ ] **C4. Completar los otros tres catálogos.** Exportar las pestañas `MERMA`, clasificar tipos y separar las filas corporativas de las demás. En las corporativas, el campo de producto contiene a la persona que retiró. El extractor actual no genera `persona_retiro`, por lo que se debe añadir esa separación o preparar su lote por separado. Finanzas y responsables de locales revisan tipos, productos y personas. Sembrar en staging y probar Merma normal y retiro corporativo.
+
+**Terminado cuando** los selectores funcionan con ambos roles y una comparación antes/después confirma que solo cambia la agrupación de proveedores. El total de gastos, las ventas, el margen y el tratamiento de traspasos y compras internas deben cuadrar al peso en la muestra. El lote queda listo para aplicarse al destino aprobado durante el despliegue.
+
+## 3. Preparar destino y cortes reales
+
+- [ ] **D1. Aprobar una matriz de transición.** Para La Reina, PV, PT, Bilbao y Producción, registrar planilla y pestañas, responsable, último día de ingreso en Sheets, primer día de ingreso en Supabase y tratamiento de registros ya digitados tras el corte. Definir el destino exacto de escritura y quién administra sus permisos. Dejar documentadas las sucursales que se mantienen temporalmente en Sheets. Usar las fechas de corte reales aprobadas por Finanzas.
+- [ ] **D2. Preparar el transporte desplegable.** El acceso actual en `src/lib/gestion-locales/records-staging.ts` depende de un relay local y configuración del equipo de desarrollo. Definir e implementar el transporte de servidor hacia el destino autorizado, reutilizando `src/lib/gestion-locales/access-token.ts` y la sesión firmada. Usar credenciales de servidor en el entorno de despliegue, una clave publicable y tokens acotados por rol y sucursal para operaciones de usuarios. Aplicar en servidor la habilitación de escritura por sucursal para que el piloto pueda convivir con locales que siguen en Sheets. Probar el rechazo de configuración incompleta y de solicitudes fuera de alcance o de sucursales aún inactivas. Verificar lectura y escritura con RLS desde la instancia desplegada.
+- [ ] **D3. Revisar y ensayar las migraciones.** Comparar las once migraciones del módulo en `supabase/migrations/` con el estado del destino. Registrar el orden, el respaldo verificable y los pasos de recuperación. Conciliar el estado `MIGRATIONS_FAILED` que figura en el handoff de staging con el historial y el esquema antes de usarlo como referencia de despliegue. Ensayar la aplicación en un entorno autorizado y confirmar tablas, funciones, permisos y carga de catálogos. Cualquier cambio posterior de esquema debe incorporarse al mismo inventario.
+- [ ] **D4. Conectar históricos y análisis reales.** Revisar las rutas actualmente ligadas a la vista aislada en `src/lib/gestion-locales/analysis-preview.ts` y los handlers de Ventas, Cierre de Caja, Merma, Producción e Informes. Conectar el lector híbrido al despliegue con cortes configurados por sucursal y origen trazable por registro. Probar que el generador programado use las mismas fuentes con acceso de servidor de solo lectura, sin requerir una sesión interactiva. Verificar por separado los costos y mermas de Producción, las ventas netas de ConectOca y Pan Externo. Revisar la conciliación con Distribuidora para evitar contar sus ventas por duplicado. Actualizar la descripción de las fuentes y la regla vigente de Facturas en `docs/gestion-locales.md` cuando se valide el flujo desplegable.
+  - Sheets cubre las fechas anteriores al corte y Supabase desde el día del corte inclusive. Los locales sin corte siguen leyendo Sheets. Aplicar traspasos confirmados desde el corte de ambas sucursales y preservar los ajustes históricos.
+  - La revisión previa encontró una omisión de costos, corregida en `28736ae`. Al conectar las fuentes reales, volver a comprobar que las facturas históricas etiquetadas `INGRESO` sumen como gasto según la regla vigente y que las ventas de los locales provengan de Cierre de Caja.
+
+**Terminado cuando** el entorno de validación reproduce el flujo de despliegue con configuración propia, fuentes verificadas y evidencia de permisos. La fecha del piloto depende de D1, D2, D3 y D4.
+
+## 4. Conciliar y ejecutar el piloto
+
+- [ ] **V1. Conciliar los cortes.** Comparar por sucursal el día anterior, el día del corte y el siguiente para Facturas, Cierre de Caja y Merma. Registrar conteos, montos y origen esperado por día. En el mes del corte, comprobar los totales de tablero, Ventas, Factor Índice, Producción e Informes en las vistas que correspondan. Incluir una factura histórica `INGRESO` y comprobar que sus efectos se reflejen en gastos y margen con ventas de Cierre de Caja. Conciliar un traspaso entre dos locales con fecha de corte distinta antes y después del segundo corte, comprobando origen, destino y consolidado. Incluir un local sin corte y contrastar un período histórico de control. Documentar diferencias justificadas y resolver con Finanzas las que queden abiertas.
+- [ ] **V2. Validar permisos y flujos operativos.** Ensayar como administrador, usuarios locales y perfil de Producción. Recorrer login y cambio de área, carga y filtros de factura, corrección y anulación con historial, períodos, confirmación de traspaso, cierre de caja, merma y catálogos. Probar escritorio y móvil en los formularios más usados. Probar contra la API y RLS con sesiones y tokens de cada rol, sin `service_role`. Verificar el rechazo de lectura y escritura entre sucursales, la visibilidad de traspasos solo para participantes y administradores, y la confirmación solo por receptor o administrador. Repetir la confirmación y comprobar un único ajuste y evento de confirmación, con aplicación atómica.
+- [ ] **V3. Verificar la rama candidata.** Incorporar el fix local `28736ae` y la evidencia de la prueba manual de catálogos en la rama de revisión. Ejecutar los comandos de verificación del [handoff](../../gestion-locales-handoff-28-noviembre.md#verificación), las pruebas remotas autorizadas y `npm run build` en un entorno controlado. Registrar el SHA de la rama candidata, los resultados y la aprobación de Finanzas y de la sucursal piloto.
+
+**Terminado cuando** hay un acta de piloto con la matriz de permisos y los montos conciliados para cada fuente y corte. Repetir la validación de cada sucursal antes de su activación.
+
+## 5. Habilitar operación e informes
+
+- [ ] **S1. Preparar el cambio.** Obtener autorización de despliegue, fijar ventana y responsables, y acordar cómo suspender nuevas escrituras si falla la conciliación. Registrar el último folio o cierre de Sheets y el primer registro esperado en Supabase. Definir cómo preservar y conciliar los registros capturados durante una reversión para evitar reingresarlos dos veces.
+- [ ] **S2. Activar primero una sucursal.** Aplicar las migraciones y la carga aprobada al destino autorizado. Verificar el resultado contra la simulación. Desplegar con el corte de la sucursal piloto y hacer una comprobación de apertura con el responsable. Después del primer cierre conciliado, activar las siguientes sucursales según la matriz y registrar su primer cierre.
+- [ ] **S3. Habilitar informes programados.** Coordinar con infraestructura la pausa de los disparadores afectados hasta poder desplegar el arreglo del cron. Confirmar que la versión activa de `netlify/functions/report-weekly.mts`, `netlify/functions/report-monthly.mts` y `/api/informes/cron` envía la credencial por cabecera. Rotar `CRON_SECRET` después de desplegar ese arreglo y antes de reactivar envíos. Validar interruptores de Netlify Blobs, sitio, remitente de Resend y destinatario de prueba autorizado. Generar vista previa, verificar una entrega controlada y activar los grupos definitivos según aprobación.
+- [ ] **S4. Cerrar el primer ciclo.** Verificar el primer cierre de cada sucursal activa y el primer ciclo de informes habilitado. Entregar una guía breve para registrar, tramitar correcciones, aprobar o fusionar proveedores y escalar problemas. Dejar una lista con responsable para los casos de proveedores aplazados y las incidencias pendientes.
+
+**Cierre del proyecto** · Sucursales acordadas operando con cortes conciliados, catálogo aprobado con mantenimiento asignado, permisos comprobados e informes validados. Finanzas y el responsable operativo aceptan el resultado con la evidencia del primer ciclo.
