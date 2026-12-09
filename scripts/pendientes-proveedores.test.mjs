@@ -149,3 +149,35 @@ test('no reporta antigüedad negativa con vencimientos futuros', () => {
   assert.equal(result.porDecidir[0].mesesSinFacturar, 0);
   assert.equal(result.porDecidir[0].sugerencia, 'vigente');
 });
+
+test('propone equivalencias por palabras compartidas, dentro y contra el catálogo', () => {
+  const result = pendientesProveedores(
+    [
+      { proveedor: 'EUROPASTRY P.V', monto: 5000, vencimiento: '2026-12-01' },
+      { proveedor: 'EUROPASTRY', monto: 4000, vencimiento: '2026-12-01' },
+      { proveedor: 'soprole quesos', monto: 3000, vencimiento: '2026-12-01' },
+      { proveedor: 'Molinos Sur', monto: 10, vencimiento: '2026-12-01' },
+    ],
+    [{ valor: 'SOPROLE', estado: 'aprobado', destino: null }],
+    { hoy },
+  );
+  assert.deepEqual(result.equivalenciasPosibles, [
+    { a: 'EUROPASTRY P.V', estadoA: 'por decidir', b: 'EUROPASTRY', estadoB: 'por decidir',
+      evidencia: 'mismas palabras en otro orden', monto: 9000 },
+    { a: 'soprole quesos', estadoA: 'por decidir', b: 'SOPROLE', estadoB: 'aprobado',
+      evidencia: 'una contiene a la otra', monto: 3000 },
+  ]);
+  assert(!result.equivalenciasPosibles.some(p => [p.a, p.b].includes('Molinos Sur')));
+});
+
+test('no propone equivalencias entre dos entradas ya aprobadas', () => {
+  const result = pendientesProveedores(
+    [{ proveedor: 'Molinos Sur', monto: 10, vencimiento: '2026-12-01' }],
+    [
+      { valor: 'Savory', estado: 'aprobado', destino: null },
+      { valor: 'Savory Helados', estado: 'aprobado', destino: null },
+    ],
+    { hoy },
+  );
+  assert.deepEqual(result.equivalenciasPosibles, []);
+});

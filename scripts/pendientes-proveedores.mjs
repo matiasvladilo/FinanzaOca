@@ -23,6 +23,34 @@ function mesesEntre(desde, hasta) {
 
 const sinPlural = key => key.replace(/e?s$/u, '');
 
+/**
+ * Palabras de al menos tres letras. Los nombres cortos no aportan: comparar
+ * por "de" o "la" emparejaría cualquier cosa.
+ */
+const palabras = valor => new Set(nameKey(valor).split(' ').filter(palabra => palabra.length > 2));
+
+/**
+ * Compara dos nombres por las palabras que comparten. Es más amplio que las
+ * heurísticas de `revisar-proveedores.mjs`, que piden el nombre normalizado
+ * completo o un solo error de tipeo, y por eso encuentra los casos que esas
+ * dejan pasar: el orden invertido y el nombre con una palabra de más. A
+ * cambio produce falsos positivos cuando una entrada es un producto y no un
+ * proveedor, así que la decisión sigue siendo de una persona.
+ */
+function porPalabras(a, b) {
+  const unas = palabras(a);
+  const otras = palabras(b);
+  if (!unas.size || !otras.size) return null;
+  const comunes = [...unas].filter(palabra => otras.has(palabra));
+  if (!comunes.length) return null;
+  if (unas.size === otras.size && comunes.length === unas.size) return 'mismas palabras en otro orden';
+  // Una palabra larga en común evita emparejar por un token genérico corto.
+  if (comunes.length === Math.min(unas.size, otras.size) && comunes.some(palabra => palabra.length >= 5)) {
+    return 'una contiene a la otra';
+  }
+  return null;
+}
+
 export function pendientesProveedores(filas, entradas, options = {}) {
   if (!Array.isArray(filas) || !Array.isArray(entradas)) throw new TypeError('Se requieren dos listas.');
   const { hoy, umbralMeses = 3 } = options;
@@ -145,6 +173,26 @@ export function pendientesProveedores(filas, entradas, options = {}) {
   aprobadosParecidos.sort((x, y) => (x.evidencia === y.evidencia ? 0 : x.evidencia === 'nombre normalizado' ? -1 : 1)
     || x.a.localeCompare(y.a, 'es') || x.b.localeCompare(y.b, 'es'));
 
+  // Equivalencias posibles entre pendientes, y de un pendiente contra una
+  // entrada aprobada. Dos aprobadas se omiten: esas ya están en
+  // `aprobadosParecidos`, que las compara con evidencia más estricta.
+  const comparables = [
+    ...porDecidir.map(e => ({ nombre: e.nombre, estado: 'por decidir', monto: e.monto })),
+    ...aprobados.map(e => ({ nombre: e.valor, estado: 'aprobado', monto: 0 })),
+  ];
+  const equivalenciasPosibles = [];
+  for (const [i, a] of comparables.entries()) {
+    for (const b of comparables.slice(i + 1)) {
+      if (a.estado === 'aprobado' && b.estado === 'aprobado') continue;
+      const evidencia = porPalabras(a.nombre, b.nombre);
+      if (!evidencia) continue;
+      equivalenciasPosibles.push({ a: a.nombre, estadoA: a.estado, b: b.nombre, estadoB: b.estado,
+        evidencia, monto: a.monto + b.monto });
+    }
+  }
+  equivalenciasPosibles.sort((x, y) => Math.abs(y.monto) - Math.abs(x.monto)
+    || x.a.localeCompare(y.a, 'es'));
+
   const sinInventario = aprobados
     .filter(e => !grupos.has(exactKey(e.valor)))
     .map(e => e.valor)
@@ -155,6 +203,7 @@ export function pendientesProveedores(filas, entradas, options = {}) {
     cargados: cargados.sort(porImpacto),
     fusionados: fusionados.sort(porImpacto),
     aprobadosParecidos,
+    equivalenciasPosibles,
     sinInventario,
     cobertura: { filas: filasCubiertas, filasTotales, monto: montoCubierto, montoTotal },
     totales: {
@@ -175,7 +224,8 @@ const clp = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
 const pct = (parte, total) => (total ? `${((parte / total) * 100).toFixed(1)}%` : 'sin datos');
 
 export function documentoPendientes(result, { hoy, umbralMeses = 3 } = {}) {
-  const { porDecidir, cargados, fusionados, aprobadosParecidos, sinInventario, cobertura, totales } = result;
+  const { porDecidir, cargados, fusionados, aprobadosParecidos, equivalenciasPosibles,
+    sinInventario, cobertura, totales } = result;
   const fila = campos => `| ${campos.map(cell).join(' | ')} |`;
   const antiguedad = e => (e.mesesSinFacturar == null ? 'sin fecha' : `${e.mesesSinFacturar} meses`);
   return [
@@ -190,6 +240,12 @@ export function documentoPendientes(result, { hoy, umbralMeses = 3 } = {}) {
       e.variantes.length > 1 ? e.variantes.map(v => JSON.stringify(v)).join(', ') : '',
       e.origenes.join(', '), e.apariciones, clp.format(e.monto), e.ultimoVencimiento ?? 'sin fecha',
       antiguedad(e), e.sugerencia, e.equivalenteAprobado ?? '', '', '', '', ''])), '',
+    '## Equivalencias posibles', '',
+    'Pares que comparten palabras. Es más amplio que la revisión por nombre normalizado, así que trae falsos positivos: cuando una de las dos es un producto y no un proveedor, hay que mantenerlas separadas.', '',
+    '| Nombre | Estado | Otro nombre | Estado | Evidencia | Importe CLP | Decisión | Canónico | Revisor |',
+    '| --- | --- | --- | --- | --- | ---: | --- | --- | --- |',
+    ...equivalenciasPosibles.map(p => fila([p.a, p.estadoA, p.b, p.estadoB, p.evidencia,
+      clp.format(p.monto), '', '', ''])), '',
     '## Avisos sobre el catálogo cargado', '',
     aprobadosParecidos.length
       ? ['Estas entradas se aprobaron por separado y conviene revisar si son la misma entidad.', '',
