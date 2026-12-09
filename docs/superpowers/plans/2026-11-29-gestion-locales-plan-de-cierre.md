@@ -69,6 +69,40 @@ Dos puntos que la revisión anterior no podía ver y conviene llevar a Finanzas:
 
 El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con una entrada ya aprobada: los dos lotes anteriores ya absorbieron esas equivalencias.
 
+### Tercer lote, confirmado el 9 de diciembre y todavía sin aplicar
+
+Matías confirmó quince grupos. El lote está en el directorio privado y simula **74 operaciones: 37 altas, 12 aprobaciones y 25 fusiones, con cero conflictos y cero operaciones en la segunda pasada**.
+
+| Canónico | Absorbe |
+| --- | --- |
+| `PALTA` | `PALTA ESP` |
+| `PALTA RODITO` | `rodito paltas` |
+| `RICARDO PALTAS` | `palta ricardo salazar` |
+| `PALTAS MIGUEL` | — |
+| `Piyan` | `bazar piyan`, `MARY LUZ BAZAR`, `bazar y electronica` |
+| `CAROZZI` | `COSTA CAROZZI/ TAURUS`, `Taurus` |
+| `Café Marley` | `INSUMOS CAFE`, `INSUMOS DE CAFE PARA BILBAO`, `INSUMOS DE CAFE OCA A P.V` |
+| `Savory` | `froneri helados`, `FRONERI (SAVORY)`, `froneri lacteos`, `SAVORY P.V` |
+| `Chinos` | `tienda chinos PV` |
+| `Helados de Perro` | `Helados Perro`, `HELADO PERROS` |
+| `Ghali` | `GHALI KOMBUCHA` |
+| `WINTER` | `CIAL` |
+| `RESACA` | `BOSQUE LUZ (MATACAÑA)` |
+| `Castellana` | `LA CASTELLANA`, `COLIUMO` |
+| `Huevos Cordillera` | `hernan benjamin huevos`, `queso de cabra` |
+| `huevos francisco` | — |
+
+La decisión de fondo en paltas fue **unir variantes y no proveedores**: los genéricos quedan juntos y cada proveedor con nombre propio conserva su entrada, para no perder la comparación de precios entre proveedores de palta. `paltifrut` no se toca.
+
+Quedaron fuera del lote, cada uno por su razón:
+
+- **`PALTAS` dentro de `PALTA`.** Es la única pieza de la decisión que el simulador rechaza, con el motivo `Variante resuelta previamente`: `PALTAS` ya está aprobado, así que fusionarlo revierte una aprobación del lote anterior. El guard está bien puesto y no se esquiva; va en su propio lote, como reversión explícita.
+- **Soprole y Nestlé.** En espera. Son dos empresas distintas y entre las dos son 31 M. `soprole quesos` es el único de los cinco nombres que viene de Producción.
+- **`Aceituna` y `DELEITE`.** En espera. `aceitunas` ya está fusionado dentro de `Aceituna`, así que hacer de `DELEITE` el canónico obliga además a reapuntar `aceitunas`, y eso también es una reversión.
+- **`Casa Costa`, `kombuchacha` y `Patricio Cantillana ACEITUNAS`.** Se parecen a grupos confirmados pero nadie los nombró, y los tres tienen nombre propio. Siguen pendientes.
+
+Los canónicos de `Castellana`, `Huevos Cordillera`, `WINTER` y `RESACA` se eligieron por volumen de facturas, no por razón social: conviene confirmarlos antes de aplicar, porque es el nombre que van a mostrar los informes. `BOSQUE LUZ` parece la razón social de `RESACA` y `hernan benjamin` la persona detrás de `Huevos Cordillera`, que además vende queso de cabra, así que ese canónico puede quedar angosto.
+
 ## 2. Cargar y verificar catálogos
 
 - [ ] **C1. Preparar una carga idempotente.** Usar `src/lib/gestion-locales/catalogo-store.ts` y `supabase/migrations/20261128120000_gestion_locales_catalogos.sql` como contrato. Preparar una simulación que liste altas, aprobaciones, fusiones, entradas existentes y conflictos. Usar coincidencia exacta con la clave normalizada del catálogo. Si hace falta automatizar, usar operaciones administrativas auditadas y destino explícito. Cada fusión debe apuntar a una entrada aprobada del mismo catálogo y quedar registrada con su motivo. Ejecutar dos veces en staging y comprobar que la segunda pasada no agrega entradas ni eventos duplicados. Excluir variantes de QA de la lista que se promueve.
