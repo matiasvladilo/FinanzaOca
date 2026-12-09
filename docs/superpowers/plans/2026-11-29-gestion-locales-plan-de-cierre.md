@@ -71,7 +71,7 @@ El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con
 
 ### Tercer lote, confirmado el 9 de diciembre y todavía sin aplicar
 
-Matías confirmó quince grupos. El lote está en el directorio privado y simula **74 operaciones: 37 altas, 12 aprobaciones y 25 fusiones, con cero conflictos y cero operaciones en la segunda pasada**.
+Matías confirmó quince grupos. El lote está en el directorio privado y simula **66 operaciones: 33 altas, 12 aprobaciones y 21 fusiones, con cero conflictos y cero operaciones en la segunda pasada**.
 
 | Canónico | Absorbe |
 | --- | --- |
@@ -81,13 +81,13 @@ Matías confirmó quince grupos. El lote está en el directorio privado y simula
 | `PALTAS MIGUEL` | — |
 | `Piyan` | `bazar piyan`, `MARY LUZ BAZAR`, `bazar y electronica` |
 | `CAROZZI` | `COSTA CAROZZI/ TAURUS`, `Taurus` |
-| `Café Marley` | `INSUMOS CAFE`, `INSUMOS DE CAFE PARA BILBAO`, `INSUMOS DE CAFE OCA A P.V` |
-| `Savory` | `froneri helados`, `FRONERI (SAVORY)`, `froneri lacteos`, `SAVORY P.V` |
-| `Chinos` | `tienda chinos PV` |
+| `Café Marley` | `INSUMOS CAFE` |
+| `Savory` | `froneri helados`, `FRONERI (SAVORY)`, `froneri lacteos` |
+| `Chinos` | — |
 | `Helados de Perro` | `Helados Perro`, `HELADO PERROS` |
 | `Ghali` | `GHALI KOMBUCHA` |
-| `WINTER` | `CIAL` |
-| `RESACA` | `BOSQUE LUZ (MATACAÑA)` |
+| `CIAL` | `WINTER` |
+| `Bosque luz (Matacaña)` | `RESACA` |
 | `Castellana` | `LA CASTELLANA`, `COLIUMO` |
 | `Huevos Cordillera` | `hernan benjamin huevos`, `queso de cabra` |
 | `huevos francisco` | — |
@@ -98,10 +98,27 @@ Quedaron fuera del lote, cada uno por su razón:
 
 - **`PALTAS` dentro de `PALTA`.** Es la única pieza de la decisión que el simulador rechaza, con el motivo `Variante resuelta previamente`: `PALTAS` ya está aprobado, así que fusionarlo revierte una aprobación del lote anterior. El guard está bien puesto y no se esquiva; va en su propio lote, como reversión explícita.
 - **Soprole y Nestlé.** En espera. Son dos empresas distintas y entre las dos son 31 M. `soprole quesos` es el único de los cinco nombres que viene de Producción.
-- **`Aceituna` y `DELEITE`.** En espera. `aceitunas` ya está fusionado dentro de `Aceituna`, así que hacer de `DELEITE` el canónico obliga además a reapuntar `aceitunas`, y eso también es una reversión.
+- **`Aceituna`, `DELEITE` y `aceitunas`.** Matías pidió que el canónico se llame `Deleite aceitunas`. Las tres entradas van al lote de reversiones: `Aceituna` está aprobado y `aceitunas` ya está fusionado dentro de él, así que hay que reapuntarlo o queda colgando de una entrada descartada.
 - **`Casa Costa`, `kombuchacha` y `Patricio Cantillana ACEITUNAS`.** Se parecen a grupos confirmados pero nadie los nombró, y los tres tienen nombre propio. Siguen pendientes.
 
-Los canónicos de `Castellana`, `Huevos Cordillera`, `WINTER` y `RESACA` se eligieron por volumen de facturas, no por razón social: conviene confirmarlos antes de aplicar, porque es el nombre que van a mostrar los informes. `BOSQUE LUZ` parece la razón social de `RESACA` y `hernan benjamin` la persona detrás de `Huevos Cordillera`, que además vende queso de cabra, así que ese canónico puede quedar angosto.
+### Los traspasos escritos como proveedor, medidos el 9 de diciembre
+
+Matías señaló que **todo nombre que mencione un local, OCA o un préstamo es un traspaso y no un proveedor**, y que resolver eso es el motivo del módulo. El inventario tiene 34 nombres así. Medidos contra el gasto total del inventario, 1.361.867.408 CLP:
+
+| Grupo | Nombres | Facturas | Monto CLP | Del gasto |
+| --- | ---: | ---: | ---: | ---: |
+| Ya aprobados como internos | 5 | 2.796 | 242.425.461 | 17,8 % |
+| Traspasos sin discusión | 15 | 123 | 3.288.386 | 0,2 % |
+| Proveedor con sufijo de local | 9 | 40 | 3.423.486 | 0,3 % |
+| Compras internas de Producción | 4 | 11 | 313.092 | 0,0 % |
+
+**El 18 % del gasto del inventario es movimiento interno**, y casi todo está en dos entradas que el catálogo ya aprobó a propósito: el grupo `Panadería y Pastelería` con 183.141.085 CLP en 2.256 facturas, y `Distribuidora Oca` con el resto. Los nombres con forma de préstamo son muchos pero chicos: 3,3 millones entre los quince.
+
+Lo que hace el código hoy, verificado: `normalizeProveedorName` unifica las variantes de Panadería para que no aparezcan como tres proveedores distintos en Top Proveedores, en `src/lib/data/gastos.ts` y en `src/app/api/ventas/handler.ts`. **No hay ninguna exclusión por ser compra interna.** La consecuencia es que el proveedor más grande del tablero es la propia empresa. Para el gasto de un local aislado eso es correcto, porque comprarle a Producción le cuesta plata de verdad; en la vista consolidada y en el ranking no lo es. Separar una cosa de la otra es trabajo de C3 y no se tocó.
+
+Los quince nombres con forma de traspaso quedaron **fuera del tercer lote**: no están en el catálogo, así que no crearlos alcanza para que el selector no los ofrezca y no hace falta rechazarlos. Los nueve con sufijo de local quedaron pendientes porque no todos son lo mismo: `COMECH.PV` tiene 22 facturas por 3.474.268 CLP registradas en PT y sigue activo en diciembre, lo que se parece más a una sucursal del proveedor que a un traspaso, mientras que `COLUN P.V`, `SAVORY P.V` y `EUROPASTRY P.V` tienen monto negativo, que es la forma de un descargo entre locales.
+
+Los canónicos de `Castellana` y `Huevos Cordillera` se eligieron por volumen de facturas, no por razón social: conviene confirmarlos antes de aplicar, porque es el nombre que van a mostrar los informes. `BOSQUE LUZ` parece la razón social de `RESACA` y `hernan benjamin` la persona detrás de `Huevos Cordillera`, que además vende queso de cabra, así que ese canónico puede quedar angosto.
 
 ## 2. Cargar y verificar catálogos
 
