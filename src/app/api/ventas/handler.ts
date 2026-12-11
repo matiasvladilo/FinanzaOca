@@ -148,9 +148,15 @@ export interface GastosAgregados {
  */
 export function agregarGastos(
   gastos: RegistroFactura[],
-  totalTransacciones: number,
   anioActual: number,
 ): GastosAgregados {
+  // El conteo se deriva del mismo array que se suma. Antes llegaba por
+  // parámetro y los dos llamadores pasaban el total sin recortar, así que la
+  // vista "hasta hoy" contaba facturas de vencimiento futuro que no sumaba:
+  // la tarjeta mostraba más transacciones de las que había detrás del monto.
+  // Los ajustes de traspaso quedan fuera porque no son facturas, aunque sí
+  // mueven plata y por eso siguen entrando en el total.
+  const totalTransacciones = gastos.filter((r) => r.origenDatos !== 'traspaso').length;
   // Toda factura es un gasto, venga de la planilla o del módulo: el lado que
   // se parecería a un ingreso se representa con los traspasos financieros, no
   // con una factura de tipo INGRESO. Por eso el total no filtra por tipo ni
@@ -287,7 +293,7 @@ function buildVentasData(registros: RegistroFactura[], facturasSinFecha: Factura
   const gastosHastaHoy = registros.filter(r => r.fecha <= HOY_ISO);
 
   const originalRecords = registros.filter((r) => r.origenDatos !== 'traspaso');
-  const hastaHoy = agregarGastos(gastosHastaHoy, originalRecords.length, ANIO_ACTUAL);
+  const hastaHoy = agregarGastos(gastosHastaHoy, ANIO_ACTUAL);
   // OJO con la forma de `finDeMes`: se agrega sobre TODAS las facturas
   // cargadas, sin ningún recorte temporal. Sus campos agregados de todo el
   // período (`kpi`, `porSucursal`, `topProveedores`, `porMedioPago`) incluyen
@@ -295,7 +301,7 @@ function buildVentasData(registros: RegistroFactura[], facturasSinFecha: Factura
   // indexados por mes (`gastosPorMes`, `gastosPorMesSucursal`, `chartData`)
   // son seguros de leer per-month; los agregados de arriba únicamente tienen
   // sentido cuando no hay mes seleccionado (donde el front fuerza 'hastaHoy').
-  const finDeMes = agregarGastos(gastosCrudo, originalRecords.length, ANIO_ACTUAL);
+  const finDeMes = agregarGastos(gastosCrudo, ANIO_ACTUAL);
 
   const registrosDiariosGastos = gastosCrudo
     .filter(r => r.fecha)

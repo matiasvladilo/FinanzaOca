@@ -36,7 +36,7 @@ describe('agregarGastos', () => {
       factura({ monto: 1000, tipo: 'GASTO' }),
       factura({ monto: 500, tipo: 'INGRESO' }),
     ];
-    const r = agregarGastos(gastos, 2, 2026);
+    const r = agregarGastos(gastos, 2026);
     expect(r.kpi.totalGastos).toBe(1500); // GASTO+INGRESO: ver agregarGastos en handler.ts
     expect(r.kpi.totalTransacciones).toBe(2);
   });
@@ -47,10 +47,14 @@ describe('agregarGastos', () => {
       factura({ monto: 1000, fecha: '2026-09-01', mes: 9, anio: 2026 }),
       factura({ monto: 2000, fecha: '2026-09-28', mes: 9, anio: 2026 }), // futuro respecto a hoyISO
     ];
-    const hastaHoy = agregarGastos(todas.filter(r => r.fecha <= hoyISO), todas.length, 2026);
-    const finDeMes = agregarGastos(todas, todas.length, 2026);
+    const hastaHoy = agregarGastos(todas.filter(r => r.fecha <= hoyISO), 2026);
+    const finDeMes = agregarGastos(todas, 2026);
     expect(hastaHoy.kpi.totalGastos).toBe(1000);
     expect(finDeMes.kpi.totalGastos).toBe(3000);
+    // El conteo acompaña al monto: contar una factura que no se suma deja la
+    // tarjeta diciendo "2 transacciones" sobre un total de una sola.
+    expect(hastaHoy.kpi.totalTransacciones).toBe(1);
+    expect(finDeMes.kpi.totalTransacciones).toBe(2);
   });
 
   test('sin fechas futuras, ambas vistas coinciden (mes cerrado)', () => {
@@ -59,8 +63,8 @@ describe('agregarGastos', () => {
       factura({ monto: 1000, fecha: '2026-08-05', mes: 8, anio: 2026 }),
       factura({ monto: 2000, fecha: '2026-08-20', mes: 8, anio: 2026 }),
     ];
-    const hastaHoy = agregarGastos(todas.filter(r => r.fecha <= hoyISO), todas.length, 2026);
-    const finDeMes = agregarGastos(todas, todas.length, 2026);
+    const hastaHoy = agregarGastos(todas.filter(r => r.fecha <= hoyISO), 2026);
+    const finDeMes = agregarGastos(todas, 2026);
     expect(hastaHoy.kpi.totalGastos).toBe(finDeMes.kpi.totalGastos);
     expect(hastaHoy.gastosPorMes).toEqual(finDeMes.gastosPorMes);
   });
@@ -70,7 +74,7 @@ describe('agregarGastos', () => {
       factura({ sucursal: 'PV', monto: 100, mes: 9, anio: 2026 }),
       factura({ sucursal: 'Bilbao', monto: 200, mes: 9, anio: 2026 }),
     ];
-    const r = agregarGastos(gastos, 2, 2026);
+    const r = agregarGastos(gastos, 2026);
     expect(r.gastosPorMes['2026-09']).toBe(300);
     expect(r.porSucursal['PV'].gastos).toBe(100);
     expect(r.porSucursal['Bilbao'].gastos).toBe(200);
@@ -78,7 +82,7 @@ describe('agregarGastos', () => {
 
   test('descarta años futuros de gastosPorMes (mismo guard que hoy)', () => {
     const gastos = [factura({ monto: 999, mes: 1, anio: 2099 })];
-    const r = agregarGastos(gastos, 1, 2026);
+    const r = agregarGastos(gastos, 2026);
     expect(r.gastosPorMes['2099-01']).toBeUndefined();
   });
 });
@@ -165,4 +169,15 @@ test('un proveedor con nombre de clave heredada mantiene su importe numérico en
   });
   const data = await (await GET(await previewRequest('admin'))).json();
   expect(data.topProveedores).toContainEqual({ nombre: 'Constructor', monto: 310000 });
+});
+
+describe('conteo de transacciones', () => {
+  test('no cuenta los ajustes de traspaso, que no son facturas', () => {
+    const r = agregarGastos([
+      factura({ monto: 1000 }),
+      { ...factura({ monto: 500 }), origenDatos: 'traspaso' as const },
+    ], 2026);
+    expect(r.kpi.totalGastos).toBe(1500);
+    expect(r.kpi.totalTransacciones).toBe(1);
+  });
 });
