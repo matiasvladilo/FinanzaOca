@@ -26,6 +26,8 @@ Las asignaciones son por rol. Confirmar una persona para Finanzas, una por sucur
 
 **Terminado cuando** Finanzas tiene una lista explícita de equivalencias aprobadas, nombres independientes y casos aplazados. El número de candidatos de revisión se obtiene en P2 y P3.
 
+Al 11 de diciembre, con los dos lotes de esa fecha decididos y los traspasos fuera, **quedan 141 nombres por decidir, por 197.605.901 CLP**. De ellos, 77 tienen facturas de los últimos tres meses y concentran 185.822.117; los otros 64 suman 11.783.784 entre todos y 64 son de menos de 100.000 CLP cada uno. Los cuatro más grandes son la mitad del monto, encabezados por `san cristobal` con 67.098.487.
+
 ### Inventario inicial de Sheets del 29 de noviembre de 2026
 
 Se tomó todo el histórico disponible de `Facturas` para la primera revisión. El período de comparación y el cruce con los proveedores del destino Supabase quedan por confirmar con Finanzas e Infraestructura. Distribuidora queda pendiente de decisión de alcance. Se consultaron las columnas B, E, H e I por planilla y se conservaron las filas con proveedor o monto distinto de cero. Se encontraron cuatro filas sin vencimiento interpretable y catorce sin monto. La revisión usa el importe disponible para priorizar y no constituye una conciliación contable del período.
@@ -71,7 +73,7 @@ El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con
 
 ### Tercer lote, confirmado el 9 de diciembre y todavía sin aplicar
 
-Matías confirmó veinte grupos. El lote está en el directorio privado y simula **76 operaciones: 38 altas, 15 aprobaciones y 23 fusiones, con cero conflictos y cero operaciones en la segunda pasada**. Las reversiones van en su propio archivo y el simulador rechaza sus cinco entradas con el motivo `Variante resuelta previamente`, que es lo que tiene que hacer: cada una deshace una decisión del lote anterior y se aplica a mano con su motivo.
+Matías confirmó veintiún grupos. El lote está en el directorio privado y simula **78 operaciones: 39 altas, 15 aprobaciones y 24 fusiones, con cero conflictos y cero operaciones en la segunda pasada**. Las reversiones van en su propio archivo y el simulador rechaza sus cinco entradas con el motivo `Variante resuelta previamente`, que es lo que tiene que hacer: cada una deshace una decisión del lote anterior y se aplica a mano con su motivo.
 
 `moldes pasteleria`, `Gas Pasteleria` y `activos pasteleria` entran como gastos de Producción, no como traspasos: Matías aclaró que son gastos de la pastelería. Se aprueban tal cual para que el selector los ofrezca y nadie vuelva a inventar variantes, aunque sean categorías de gasto y no proveedores con nombre propio.
 
@@ -97,6 +99,7 @@ Matías confirmó veinte grupos. El lote está en el directorio privado y simula
 | `moldes pasteleria` | — |
 | `Gas Pasteleria` | — |
 | `activos pasteleria` | — |
+| `SOPROLE` | `soprole quesos` |
 
 La decisión de fondo en paltas fue **unir variantes y no proveedores**: los genéricos quedan juntos y cada proveedor con nombre propio conserva su entrada, para no perder la comparación de precios entre proveedores de palta. `paltifrut` no se toca.
 
@@ -131,6 +134,10 @@ Los quince nombres con forma de traspaso quedaron **fuera del tercer lote**: no 
 **`Frutos Secos` queda como el único proveedor universal de frutos secos** y no se toca. Cada local lo escribía distinto: el 93 % de `Frutos Secos` es Bilbao, PT empezó a escribir `frutos secos dist` y PV `FRUTOS OCA`. El gasto que antes tomaba Bilbao lo asume Producción de ahora en adelante, pero eso no es asunto del catálogo: la sucursal es un campo aparte de la factura. La instrucción explícita fue **no tocar nada hacia atrás**, y eso es justamente lo que el catálogo garantiza: fusionar retira la variante del selector y no reescribe ningún registro guardado.
 
 **Froneri se parte en dos y la distinción es deliberada.** El lado de helados, `froneri helados` y `FRONERI (SAVORY)`, va a `Savory`. El lado de lácteos, `froneri lacteos`, va con `NESTLE LACTEOS` y `Nestle` a un canónico nuevo, `Nestle Froneri`. Una revisión anterior de esta misma sesión había mandado `froneri lacteos` a `Savory` por parecido de nombre; está mal y se corrigió.
+
+**`COMECH.PV` es un traspaso de Comech a PV**, confirmado el 11 de diciembre, así que sale del catálogo y no se crea. Era el más grande del grupo con sufijo de local: 22 facturas por 3.474.268 CLP registradas en PT y activo en diciembre. Con eso los traspasos que quedan fuera del catálogo son dieciséis nombres, 145 facturas y 6.762.654 CLP.
+
+**`Soprole Nestle` fue un mal enrolamiento**: era Nestlé, así que va a `Nestle Froneri` y no a `SOPROLE`. `soprole quesos` sí va a `SOPROLE`.
 
 **`PALTIFRUT` está muerto**: 28 facturas por 2.154.495 CLP en La Reina, PT y PV, y ninguna en los últimos dos meses; el último vencimiento es del 12 de agosto de 2026. Igual `Nestle`, cuya última factura venció el 29 de septiembre, y `NESTLE LACTEOS` en PT, cortado en octubre. Las cifras históricas de un nombre no dicen si sigue vigente; hay que mirar el último vencimiento.
 
