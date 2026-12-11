@@ -343,10 +343,17 @@ export default function DashboardPage() {
         color: getSucursalColor(nombre, i),
       }));
 
-    const realChartData = mesesDisponibles.map((key, i) => {
+    // `mesesDisponibles` sólo trae meses con ventas cerradas, igual que en el
+    // selector de período: un mes con facturas cargadas y sin cierre de caja
+    // todavía quedaba fuera del gráfico, aunque el subtítulo diga "desde
+    // cierre de caja Y facturas". Se recorre la lista combinada. `chartData`
+    // viene en el mismo orden que `mesesDisponibles`, así que las ventas se
+    // indexan por clave antes de recorrer la lista más larga.
+    const ventasPorMes = new Map(mesesDisponibles.map((key, i) => [key, chartData[i]?.ventas ?? 0]));
+    const realChartData = mesesDisponiblesCombinados.map((key) => {
       const mes = parseInt(key.split('-')[1], 10);
       let ventas = !filtroActivo
-        ? (chartData[i]?.ventas ?? 0)
+        ? (ventasPorMes.get(key) ?? 0)
         : sucursales.reduce((s, suc) => s + (porLocalMes[suc]?.[key]?.ventas ?? 0), 0);
       let gastos = !filtroActivo
         ? (gastosPorMes[key] ?? 0)
@@ -391,7 +398,7 @@ export default function DashboardPage() {
       medioPago: medioPagoMontos,
       gastosPorSucursal,
     };
-  }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes, produccionGastosPorMesHistorico, produccionGastosPorMesHistoricoFinDeMes]);
+  }, [ccData, vData, filters.sucursales, mesFiltro, modoFiltro, modoGastos, produccionSummary, distribuidoraGastos, totalSucursales, produccionPorMes, produccionGastosPorMesHistorico, produccionGastosPorMesHistoricoFinDeMes, mesesDisponiblesCombinados]);
 
   // ── Filtro por rango de días (calcula sobre registros diarios) ───────────
   const computedDateRange = useMemo(() => {
