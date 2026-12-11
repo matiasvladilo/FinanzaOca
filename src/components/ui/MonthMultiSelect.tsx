@@ -149,8 +149,11 @@ export default function MonthMultiSelect({ mesesDisponibles, selected, onChange,
             ref={tabsRef}
             role="tablist"
             aria-label="Año"
-            className="flex gap-1 mb-3 overflow-x-auto"
-            style={{ borderBottom: '1px solid var(--border)' }}
+            className="flex gap-1 mb-3 overflow-x-auto [&::-webkit-scrollbar]:hidden"
+            // scrollbarWidth: en macOS con "mostrar siempre las barras" el
+            // overflow-x dibuja una barra permanente al costado de las
+            // pestañas. El scroll sigue funcionando, sólo se oculta el riel.
+            style={{ borderBottom: '1px solid var(--border)', scrollbarWidth: 'none' }}
           >
             {anios.map(a => {
               const activa = a === anioVisible;
