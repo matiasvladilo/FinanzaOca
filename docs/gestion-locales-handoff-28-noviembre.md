@@ -60,6 +60,7 @@ Cada una costó un ciclo de depuración:
 - **La fecha local no se arma con `toISOString()`**: devuelve UTC y en Chile adelanta un día desde las 21:00.
 - **`npx tsc` se cuelga** en el sandbox; usar `node node_modules/typescript/bin/tsc`.
 - **Vitest necesita `--pool=forks`** en el árbol principal.
+- **No correr la suite con el preview levantado.** Siete pruebas de base de datos usan PGlite, un Postgres WASM en memoria, y su `beforeAll` se cae por timeout de 15 s cuando el dev server le compite la CPU. Falla como si el código estuviera roto. Bajar el preview y volver a correr.
 
 ## Verificación
 
