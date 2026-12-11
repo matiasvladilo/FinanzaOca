@@ -6,6 +6,9 @@ function formatCLPInt(v: number) {
   return '$' + Math.round(v).toLocaleString('es-CL');
 }
 
+/** Unidades cuyo gasto ya viaja dentro de las Facturas de cada local. */
+const YA_CONTADAS_EN_LOS_LOCALES = new Set(['Distribuidora']);
+
 interface SucursalRow {
   nombre: string;
   valor: number;
@@ -25,14 +28,17 @@ export default function ResumenSucursales({
 }: ResumenSucursalesProps) {
   if (loading) return <Skeleton className="h-full min-h-[200px]" />;
 
-  // Unidades que aportan gastos pero no ventas (hoy: Distribuidora, que
-  // vende a costo a los locales — su gasto ya está contado en las Facturas
-  // de cada local, por eso se muestra como fila referencial pero NO entra
-  // en el total del pie, igual que en "Gastos Totales" del dashboard).
   const conVentas  = new Set(distribucion.map(d => d.nombre));
+  // El total excluye solo a las unidades cuyo gasto ya está contado en las
+  // Facturas de los locales: la Distribuidora les vende a costo, así que
+  // sumarla acá la contaría dos veces. Se excluye por nombre y no por "no
+  // tiene ventas en el período": una sucursal a la que todavía no le cargaron
+  // el cierre de caja igual gastó, y dejarla afuera hacía que este total
+  // contradijera al KPI "Gastos Totales" que está arriba en el mismo tablero.
   const totalGastos = Object.entries(gastosPorSucursal)
-    .filter(([nombre]) => conVentas.has(nombre))
+    .filter(([nombre]) => !YA_CONTADAS_EN_LOS_LOCALES.has(nombre))
     .reduce((s, [, v]) => s + v.gastos, 0);
+  // Las que no tienen ventas se muestran aparte, marcadas como referencia.
   const soloGastos = Object.entries(gastosPorSucursal)
     .filter(([nombre, v]) => !conVentas.has(nombre) && v.gastos > 0)
     .sort(([, a], [, b]) => b.gastos - a.gastos)
