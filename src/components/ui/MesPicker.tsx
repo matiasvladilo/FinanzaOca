@@ -11,9 +11,18 @@ export function mesKeyToLabel(key: string) {
   return `${MESES_ES[parseInt(m) - 1]} ${y}`;
 }
 
-export function generarMeses(n = 18): { key: string; label: string }[] {
+/**
+ * Los `n` meses que terminan en el actual, más `futuros` por delante.
+ *
+ * El mes que viene entra en la lista porque las facturas se cargan por su
+ * fecha de vencimiento: en diciembre ya hay gasto imputado a enero, y sin un
+ * mes futuro en el selector ese gasto queda inalcanzable. Sólo se usa como
+ * fallback — quien pasa `mesesDisponibles` manda, porque esa lista sale de
+ * los datos reales.
+ */
+export function generarMeses(n = 18, futuros = 1): { key: string; label: string }[] {
   const now = new Date();
-  return Array.from({ length: n }, (_, i) => {
+  return Array.from({ length: n + futuros }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - (n - 1 - i), 1);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     return { key, label: mesKeyToLabel(key) };
@@ -49,7 +58,7 @@ export function MesPicker({
   const [open, setOpen]       = useState(false);
   const [picking, setPicking] = useState<'desde' | 'hasta'>('desde');
   const ref   = useRef<HTMLDivElement>(null);
-  const mesesFallback = useMemo(() => generarMeses(18), []);
+  const mesesFallback = useMemo(() => generarMeses(), []);
   const meses = useMemo(() => {
     if (mesesDisponibles && mesesDisponibles.length > 0) {
       return mesesDisponibles.map(key => ({ key, label: mesKeyToLabel(key) }));

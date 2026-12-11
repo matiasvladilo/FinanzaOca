@@ -8,6 +8,7 @@ import {
 } from 'recharts';
 import { Truck, TrendingUp, ShoppingCart, Boxes, Scale, AlertTriangle } from 'lucide-react';
 import { MesPicker, defaultMesRange, mesKeyToLabel } from '@/components/ui/MesPicker';
+import { esMesActualChile, modoGastosEfectivo } from '@/lib/date-utils';
 import ReposicionTab from '@/components/distribuidora/ReposicionTab';
 import ProductosTab from '@/components/distribuidora/ProductosTab';
 
@@ -90,7 +91,23 @@ export interface DistribuidoraData {
    * la ruta.
    */
   fallos?: BloqueConectOca[];
+  /**
+   * Mismo gasto que los campos planos de arriba pero SIN el corte "hasta hoy"
+   * que aplica /api/distribuidora-data: incluye las facturas ya cargadas cuyo
+   * vencimiento todavía no llegó. Sin esto un mes futuro da $0, porque todas
+   * sus fechas son posteriores a hoy. Opcional: una respuesta cacheada vieja
+   * puede no traerlo.
+   */
+  finDeMes?: {
+    kpi: { totalGastos: number; totalFacturas: number };
+    gastosPorMes: { key: string; mes: string; monto: number }[];
+    topProveedores: { nombre: string; monto: number }[];
+  };
   error?: string;
+}
+
+function ssGet(key: string, fallback: string): string {
+  try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
 }
 
 export type BloqueConectOca = 'catalogo' | 'ventas' | 'velocidad';
@@ -201,6 +218,14 @@ function DistribuidoraContenido() {
   const { desde: defDesde, hasta: defHasta } = defaultMesRange();
   const [mesDesde, setMesDesde] = useState(defDesde);
   const [mesHasta, setMesHasta] = useState(defHasta);
+  // Toggle "Total / Hasta hoy", igual que en el dashboard y en Producción.
+  const [modoGastos, setModoGastos] = useState<'total' | 'hastaHoy'>('total');
+  useEffect(() => {
+    setModoGastos(ssGet('distri_modoGastos', 'total') as 'total' | 'hastaHoy');
+  }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem('distri_modoGastos', modoGastos); } catch {}
+  }, [modoGastos]);
 
   // La solapa activa vive en la URL para poder compartir el link.
   const searchParams = useSearchParams();
@@ -236,7 +261,19 @@ function DistribuidoraContenido() {
     return () => { cancelled = true; };
   }, [mesDesde, mesHasta]);
 
-  const kpi = data?.kpi;
+  // ── Variante activa de gastos (Total / Hasta hoy) ────────────────────────
+  // Los campos planos de la respuesta cortan el gasto en hoy, así que un mes
+  // cuyos vencimientos todavía no llegaron da $0 ahí. Decide `mesHasta`, el
+  // último mes del rango elegido.
+  const modoEfectivo = modoGastosEfectivo(mesHasta, modoGastos);
+  // Si `finDeMes` no viene (respuesta cacheada vieja), se degrada al valor
+  // plano en vez de romper.
+  const usarFinDeMes = modoEfectivo === 'total' && !!data?.finDeMes;
+
+  const kpi = usarFinDeMes
+    ? { ...data!.kpi, ...data!.finDeMes!.kpi }
+    : data?.kpi;
+  const topProveedores = (usarFinDeMes ? data!.finDeMes!.topProveedores : data?.topProveedores) ?? [];
   // Un bloque fallado es "no sabemos": los KPIs que dependen de él muestran
   // '—' en vez de el 0 que quedó en la respuesta.
   const fallos = data?.fallos ?? [];
@@ -256,8 +293,11 @@ function DistribuidoraContenido() {
   // tiene y lo dice.
   const chartData = useMemo(() => {
     if (!data) return [];
-    return data.gastosPorMes.map(g => ({ mes: g.mes, compras: g.monto }));
-  }, [data]);
+    const gastosPorMes = modoEfectivo === 'total'
+      ? (data.finDeMes?.gastosPorMes ?? data.gastosPorMes)
+      : data.gastosPorMes;
+    return gastosPorMes.map(g => ({ mes: g.mes, compras: g.monto }));
+  }, [data, modoEfectivo]);
 
   const diferencia = (kpi?.totalVentas ?? 0) - (kpi?.totalGastos ?? 0);
 
@@ -279,12 +319,34 @@ function DistribuidoraContenido() {
             </p>
           </div>
         </div>
-        {/* MesPicker maneja su propio estado de apertura: solo recibe el
-            rango y el callback. */}
-        <MesPicker
-          desde={mesDesde} hasta={mesHasta}
-          onChange={(d, h) => { setMesDesde(d); setMesHasta(h); }}
-        />
+        <div className="flex items-center gap-2">
+          {/* Toggle Total / Hasta hoy — sólo sobre el mes en curso. En un mes
+              futuro el modo ya está forzado a 'total' y en uno cerrado las dos
+              vistas dan el mismo número. Esta condición debe quedar idéntica a
+              la de `modoEfectivo`. */}
+          {esMesActualChile(mesHasta) && (
+            <button
+              onClick={() => setModoGastos(m => m === 'total' ? 'hastaHoy' : 'total')}
+              title={modoGastos === 'total'
+                ? 'Mostrando el mes completo, incluidas las facturas que vencen más adelante'
+                : 'Mostrando sólo las facturas vencidas hasta hoy'}
+              className="px-3 py-1.5 rounded-xl border text-[12px] font-semibold transition-colors"
+              style={{
+                background: modoGastos === 'total' ? 'var(--active-bg)' : 'var(--card)',
+                borderColor: 'var(--border)',
+                color: modoGastos === 'total' ? 'var(--active-text)' : 'var(--text-2)',
+              }}
+            >
+              {modoGastos === 'total' ? 'Total' : 'Hasta hoy'}
+            </button>
+          )}
+          {/* MesPicker maneja su propio estado de apertura: solo recibe el
+              rango y el callback. */}
+          <MesPicker
+            desde={mesDesde} hasta={mesHasta}
+            onChange={(d, h) => { setMesDesde(d); setMesHasta(h); }}
+          />
+        </div>
       </div>
 
       {error && (
@@ -411,11 +473,11 @@ function DistribuidoraContenido() {
                 Top proveedores
               </h2>
               {loading ? <div className="h-44 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
-                : !data?.topProveedores.length
+                : !topProveedores.length
                   ? <p className="text-center py-10 text-[13px]" style={{ color: 'var(--text-3)' }}>Sin datos</p>
                   : (
                     <div className="space-y-2">
-                      {data.topProveedores.slice(0, 8).map(p => (
+                      {topProveedores.slice(0, 8).map(p => (
                         <div key={p.nombre} className="flex items-center justify-between text-[13px]">
                           <span className="truncate pr-3" style={{ color: 'var(--text-2)' }}>{p.nombre}</span>
                           <span className="font-semibold flex-shrink-0" style={{ color: 'var(--text)' }}>{fmtFull(p.monto)}</span>

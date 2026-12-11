@@ -13,6 +13,7 @@ import {
   Truck, Banknote, Scale, CircleDollarSign,
 } from 'lucide-react';
 import { MesPicker, defaultMesRange, mesKeyToLabel } from '@/components/ui/MesPicker';
+import { esMesActualChile, modoGastosEfectivo } from '@/lib/date-utils';
 import ProductosTab, { type ProductoAgregado, type ProductosPorDia } from '@/components/produccion/ProductosTab';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -64,7 +65,27 @@ interface ProduccionData {
   locales:       string[];
   mesDesde:      string;
   mesHasta:      string;
+  /**
+   * Misma vista que los campos planos de arriba pero SIN el corte "hasta hoy"
+   * que aplica /api/produccion-data: incluye las facturas ya cargadas cuyo
+   * vencimiento todavía no llegó. Es la única forma de ver el costo de un mes
+   * futuro — en los campos planos ese mes da $0 porque todas sus fechas son
+   * posteriores a hoy. Opcional: una respuesta cacheada vieja puede no traerlo.
+   */
+  finDeMes?: {
+    kpi: {
+      totalCostos: number;
+      rentabilidad: number;
+      costoVentaExterna: number;
+      costoReferencial: number;
+    };
+    gastosPorMes: { key: string; mes: string; monto: number }[];
+  };
   error?:        string;
+}
+
+function ssGet(key: string, fallback: string): string {
+  try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
 }
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
@@ -171,6 +192,10 @@ function ProduccionContenido() {
 
   const [mesDesde,   setMesDesde]   = useState(_defDesde);
   const [mesHasta,   setMesHasta]   = useState(_defHasta);
+  // Toggle "Total / Hasta hoy", igual que en el dashboard. Arranca en 'total'
+  // y se recuerda por sesión. Sólo se ofrece sobre el mes en curso; para un
+  // mes futuro o uno ya cerrado el modo lo decide `modoEfectivo`, más abajo.
+  const [modoGastos, setModoGastos] = useState<'total' | 'hastaHoy'>('total');
   const [fechaDesde, setFechaDesde] = useState(_hoy.toISOString().slice(0, 10));
   const [fechaHasta, setFechaHasta] = useState(_hoy.toISOString().slice(0, 10));
   const [mesesDisponibles, setMesesDisponibles] = useState<string[]>([]);
@@ -228,6 +253,16 @@ function ProduccionContenido() {
     return () => document.removeEventListener('mousedown', handler);
   }, [dateOpen]);
 
+  // El toggle se lee en un efecto, no en el useState, para que el HTML del
+  // servidor y el del primer render del cliente coincidan (sessionStorage no
+  // existe en el servidor).
+  useEffect(() => {
+    setModoGastos(ssGet('prod_modoGastos', 'total') as 'total' | 'hastaHoy');
+  }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem('prod_modoGastos', modoGastos); } catch {}
+  }, [modoGastos]);
+
   // ── Fetch meses disponibles (una sola vez al montar) ──────────────────────
   useEffect(() => {
     fetch('/api/produccion-data?soloMeses=1')
@@ -260,26 +295,49 @@ function ProduccionContenido() {
       .finally(() => setLoading(false));
   }, [modoFiltro, mesDesde, mesHasta, fechaDesde, fechaHasta, local]);
 
+  // ── Variante activa de gastos (Total / Hasta hoy) ────────────────────────
+  // Los campos planos de la respuesta cortan el gasto en hoy, así que un mes
+  // cuyos vencimientos todavía no llegaron da $0 ahí. Decide `mesHasta`, el
+  // último mes del rango elegido; en modo "por fecha" no hay mes que mirar.
+  const modoEfectivo = modoGastosEfectivo(
+    modoFiltro === 'mes' ? mesHasta : '',
+    modoGastos,
+  );
+
   // ── Combinar meses para chart (ordenado por key YYYY-MM) ──────────────────
   const chartData = useMemo(() => {
     if (!data) return [];
+    const gastosPorMes = modoEfectivo === 'total'
+      ? (data.finDeMes?.gastosPorMes ?? data.gastosPorMes)
+      : data.gastosPorMes;
     const allKeys = new Set([
       ...data.ventasPorMes.map(v => v.key),
-      ...data.gastosPorMes.map(g => g.key),
+      ...gastosPorMes.map(g => g.key),
       ...data.mermasPorMes.map(m => m.key),
     ]);
     const ventasMap  = Object.fromEntries(data.ventasPorMes.map(v => [v.key, { ventas: v.ventas, mes: v.mes }]));
-    const gastosMap  = Object.fromEntries(data.gastosPorMes.map(g => [g.key, g.monto]));
+    const gastosMap  = Object.fromEntries(gastosPorMes.map(g => [g.key, g.monto]));
     const mermaMap   = Object.fromEntries(data.mermasPorMes.map(m => [m.key, m.monto]));
     return [...allKeys].sort().map(key => ({
-      mes: ventasMap[key]?.mes ?? data.gastosPorMes.find(g => g.key === key)?.mes ?? key,
+      mes: ventasMap[key]?.mes ?? gastosPorMes.find(g => g.key === key)?.mes ?? key,
       ventas: ventasMap[key]?.ventas ?? 0,
       costos: gastosMap[key] ?? 0,
       merma:  mermaMap[key]  ?? 0,
     }));
-  }, [data]);
+  }, [data, modoEfectivo]);
 
-  const kpi = data?.kpi;
+  // Los KPIs de costo y rentabilidad siguen el mismo modo. Si `finDeMes` no
+  // viene (respuesta cacheada de antes de que existiera el campo), se degrada
+  // al valor plano en vez de romper.
+  const kpi = useMemo(() => {
+    if (!data?.kpi) return undefined;
+    if (modoEfectivo !== 'total' || !data.finDeMes) return data.kpi;
+    return {
+      ...data.kpi,
+      totalCostos:  data.finDeMes.kpi.totalCostos,
+      rentabilidad: data.finDeMes.kpi.rentabilidad,
+    };
+  }, [data, modoEfectivo]);
 
   return (
     <main className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6"
@@ -355,6 +413,26 @@ function ProduccionContenido() {
             >Por fecha</button>
           </div>
 
+          {/* Toggle Total / Hasta hoy — sólo tiene sentido en modo mes y sobre
+              el mes en curso. En un mes futuro el modo ya está forzado a
+              'total' y en uno cerrado las dos vistas dan el mismo número.
+              Esta condición debe quedar idéntica a la de `modoEfectivo`. */}
+          {modoFiltro === 'mes' && esMesActualChile(mesHasta) && (
+            <button
+              onClick={() => setModoGastos(m => m === 'total' ? 'hastaHoy' : 'total')}
+              title={modoGastos === 'total'
+                ? 'Mostrando el mes completo, incluidas las facturas que vencen más adelante'
+                : 'Mostrando sólo las facturas vencidas hasta hoy'}
+              className="px-3 py-1.5 rounded-xl border text-[12px] font-semibold transition-colors"
+              style={{
+                background: modoGastos === 'total' ? 'var(--active-bg)' : 'var(--card)',
+                borderColor: 'var(--border)',
+                color: modoGastos === 'total' ? 'var(--active-text)' : 'var(--text-2)',
+              }}
+            >
+              {modoGastos === 'total' ? 'Total' : 'Hasta hoy'}
+            </button>
+          )}
 
           {/* Local */}
           {data?.locales && data.locales.length > 1 && (

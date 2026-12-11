@@ -182,6 +182,39 @@ export function esMesFuturoChile(mesKey: string): boolean {
 }
 
 /**
+ * Qué variante de gasto corresponde mostrar: el mes completo ('total', que
+ * incluye las facturas cargadas cuyo vencimiento todavía no llegó) o sólo lo
+ * ya vencido ('hastaHoy').
+ *
+ * El gasto se imputa por fecha de vencimiento, así que un mes futuro tiene
+ * facturas cargadas desde antes de que empiece. Las APIs cortan en hoy por
+ * default — necesario para no inflar el mes en curso, que se compara contra
+ * una caja que sólo tiene los días ya ocurridos — pero ese mismo corte deja
+ * un mes futuro en $0. De ahí las reglas:
+ *
+ *   · mes futuro   → 'total'. 'hastaHoy' daría $0 siempre: no hay elección.
+ *   · mes en curso → lo que el usuario elija con el toggle.
+ *   · mes cerrado  → 'hastaHoy'. Ya venció todo; las dos vistas coinciden.
+ *   · sin mes (rango de días, o varios meses sin mes "de referencia")
+ *                  → 'hastaHoy', que es el default histórico.
+ *
+ * En una pantalla con rango de meses, `mesKey` es el ÚLTIMO mes del rango: es
+ * el que decide si el período llega o no más allá de hoy.
+ *
+ * @param mesKey      "YYYY-MM", o '' si no hay un mes de referencia
+ * @param preferencia lo elegido en el toggle; sólo se respeta en el mes en curso
+ */
+export function modoGastosEfectivo(
+  mesKey: string,
+  preferencia: 'total' | 'hastaHoy',
+): 'total' | 'hastaHoy' {
+  if (!/^\d{4}-\d{2}$/.test(mesKey)) return 'hastaHoy';
+  if (esMesFuturoChile(mesKey)) return 'total';
+  if (esMesActualChile(mesKey)) return preferencia;
+  return 'hastaHoy';
+}
+
+/**
  * Minutos que `tz` va adelantada respecto de UTC en ese instante.
  * Chile alterna entre −240 y −180 con el horario de verano, así que no se puede
  * hardcodear el offset.

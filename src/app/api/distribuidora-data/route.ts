@@ -545,12 +545,17 @@ export async function GET(req: NextRequest) {
     }
 
     const hastaHoy = agregar(gastosHastaHoy);
-    // Sólo { kpi, gastosPorMes } — misma forma que el `finDeMes` de
-    // /api/produccion-data. El front sólo lee finDeMes.kpi.totalGastos;
-    // incluir `detalle` (una entrada por factura) y `topProveedores` acá
-    // duplicaba el peso de la respuesta sin que nadie los consumiera.
+    // `finDeMes` lleva todo lo que el panel muestra de un mes cuyos
+    // vencimientos todavía no llegaron (KPIs, gráfico y top proveedores). Se
+    // deja afuera `detalle` — una entrada por factura — porque nadie lo
+    // consume y duplicaba el peso de la respuesta: el otro llamador de esta
+    // ruta es el dashboard, que sólo lee finDeMes.kpi.totalGastos.
     const finDeMesFull = agregar(gastosFinDeMes);
-    const finDeMes = { kpi: finDeMesFull.kpi, gastosPorMes: finDeMesFull.gastosPorMes };
+    const finDeMes = {
+      kpi: finDeMesFull.kpi,
+      gastosPorMes: finDeMesFull.gastosPorMes,
+      topProveedores: finDeMesFull.topProveedores,
+    };
 
     // Bloque de gastos (Google Sheets), que es lo único que necesitan TODOS
     // los llamadores. Lo de ConectOca se agrega aparte y solo a pedido.
