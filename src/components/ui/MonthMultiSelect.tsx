@@ -71,7 +71,9 @@ export function anioInicial(selected: Set<string>, mesesDisponibles: string[]): 
 
 export default function MonthMultiSelect({ mesesDisponibles, selected, onChange, label = 'Período' }: MonthMultiSelectProps) {
   const [open, setOpen] = useState(false);
+  const [anioActivo, setAnioActivo] = useState('');
   const ref = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -82,13 +84,42 @@ export default function MonthMultiSelect({ mesesDisponibles, selected, onChange,
     return () => document.removeEventListener('mousedown', onOutside);
   }, [open]);
 
+  // Posicionarse en el año que corresponde, SÓLO al abrir. Si esto se
+  // recalculara en cada render, pisaría la pestaña que el usuario acaba de
+  // elegir a mano apenas tocara un mes.
+  useEffect(() => {
+    if (open) setAnioActivo(anioInicial(selected, mesesDisponibles));
+    // selected y mesesDisponibles quedan fuera a propósito: sólo importan en
+    // el momento de abrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const ordenados = [...selected].sort();
 
-  const porAnio = new Map<string, string[]>();
-  for (const m of [...mesesDisponibles].sort()) {
-    const anio = m.slice(0, 4);
-    if (!porAnio.has(anio)) porAnio.set(anio, []);
-    porAnio.get(anio)!.push(m);
+  const anios = aniosDisponibles(mesesDisponibles);
+  const conDatos = new Set(mesesDisponibles);
+  // Antes de la primera apertura `anioActivo` está vacío; el fallback evita
+  // renderizar una grilla sin año mientras tanto.
+  const anioVisible = anioActivo || anios[anios.length - 1] || String(new Date().getFullYear());
+
+  // Con muchos años la fila de pestañas scrollea; traer la activa a la vista
+  // para que nunca quede cortada contra el borde.
+  useEffect(() => {
+    if (!open) return;
+    tabsRef.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [open, anioVisible]);
+
+  // Meses elegidos que no están en la pestaña visible. Sostienen el aviso del
+  // pie, que es lo que evita que una selección multi-año se vuelva invisible.
+  const enOtrosAnios = ordenados.filter(m => m.slice(0, 4) !== anioVisible);
+  const anioDelAviso = enOtrosAnios[enOtrosAnios.length - 1]?.slice(0, 4);
+
+  function seleccionarTodoElAnio() {
+    const next = new Set(selected);
+    for (const m of mesesDisponibles) if (m.slice(0, 4) === anioVisible) next.add(m);
+    onChange(next);
   }
 
   function toggleMes(mes: string) {
@@ -109,41 +140,107 @@ export default function MonthMultiSelect({ mesesDisponibles, selected, onChange,
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1.5 rounded-xl z-50 p-3 w-[280px] max-h-[360px] overflow-y-auto"
+        <div className="absolute left-0 top-full mt-1.5 rounded-xl z-50 p-3 w-[280px]"
           style={{ background: 'var(--card)', border: '1px solid var(--border-2)', boxShadow: 'var(--card-shadow), 0 8px 24px -8px rgba(0,0,0,0.18)' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <button type="button" onClick={() => onChange(new Set(mesesDisponibles))}
-              className="flex-1 text-[11px] font-medium rounded-lg px-2 py-1.5 border border-gray-200 hover:border-blue-400 hover:text-blue-600 transition-colors" style={{ color: 'var(--text-2)' }}>
-              Todos
-            </button>
-            <button type="button" onClick={() => onChange(new Set())}
-              className="flex-1 text-[11px] font-medium rounded-lg px-2 py-1.5 border border-gray-200 hover:border-red-400 hover:text-red-500 transition-colors" style={{ color: 'var(--text-2)' }}>
-              Ninguno
-            </button>
+          {/* Pestañas de año, de más viejo a más nuevo. No envuelven: con
+              muchos años scrollean en horizontal, así el panel nunca crece
+              en alto. */}
+          <div
+            ref={tabsRef}
+            role="tablist"
+            aria-label="Año"
+            className="flex gap-1 mb-3 overflow-x-auto"
+            style={{ borderBottom: '1px solid var(--border)' }}
+          >
+            {anios.map(a => {
+              const activa = a === anioVisible;
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  role="tab"
+                  aria-selected={activa}
+                  onClick={() => setAnioActivo(a)}
+                  className={clsx(
+                    'text-[11px] font-semibold px-2.5 py-1.5 shrink-0 border-b-2 -mb-px transition-colors',
+                    activa
+                      ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                      : 'border-transparent hover:text-blue-600',
+                  )}
+                  style={activa ? undefined : { color: 'var(--text-3)' }}
+                >
+                  {a}
+                </button>
+              );
+            })}
           </div>
 
-          {[...porAnio.entries()].reverse().map(([anio, meses]) => (
-            <div key={anio} className="mb-3 last:mb-0">
-              <p className="text-[10px] font-medium mb-1.5" style={{ color: 'var(--text-3)' }}>{anio}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {meses.map(m => {
-                  const activo = selected.has(m);
-                  return (
-                    <button key={m} type="button" onClick={() => toggleMes(m)}
-                      aria-pressed={activo}
-                      className={clsx(
-                        'text-[11px] font-medium rounded-lg px-2.5 py-1 border transition-colors',
-                        activo
-                          ? 'bg-blue-50 dark:bg-blue-950 border-transparent text-blue-600 dark:text-blue-400'
-                          : 'bg-white border-gray-200 text-gray-600 hover:border-blue-400 hover:text-blue-600',
-                      )}>
-                      {MESES_ABREV[parseInt(m.slice(5, 7), 10)]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          {/* Grilla fija de 12: los meses sin datos ocupan su celda apagados,
+              así las columnas alinean y cada mes está siempre en el mismo
+              lugar, mire el año que mire. */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {Array.from({ length: 12 }, (_, i) => {
+              const mes = i + 1;
+              const key = `${anioVisible}-${String(mes).padStart(2, '0')}`;
+              const disponible = conDatos.has(key);
+              const activo = selected.has(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={!disponible}
+                  aria-pressed={activo}
+                  title={disponible ? undefined : 'Sin facturas cargadas en este mes'}
+                  onClick={() => toggleMes(key)}
+                  className={clsx(
+                    'text-[11px] font-medium rounded-lg px-2 py-1.5 border transition-colors',
+                    !disponible
+                      ? 'border-transparent cursor-default'
+                      : activo
+                        ? 'bg-blue-50 dark:bg-blue-950 border-transparent text-blue-600 dark:text-blue-400 font-bold'
+                        : 'bg-white border-gray-200 text-gray-600 hover:border-blue-400 hover:text-blue-600',
+                  )}
+                  style={!disponible ? { color: 'var(--text-3)', opacity: 0.35 } : undefined}
+                >
+                  {MESES_ABREV[mes]}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Aviso de selección fuera de la pestaña visible. Línea propia, no
+              comparte fila con los botones, para que el pie no se mueva. */}
+          {anioDelAviso && (
+            <button
+              type="button"
+              onClick={() => setAnioActivo(anioDelAviso)}
+              className="mt-2.5 w-full text-left text-[10.5px] font-semibold text-blue-600 dark:text-blue-400"
+            >
+              {enOtrosAnios.length === 1
+                ? `1 mes elegido en ${anioDelAviso} ›`
+                : `${enOtrosAnios.length} meses elegidos en otros años ›`}
+            </button>
+          )}
+
+          <div className="flex items-center gap-2 mt-2.5 pt-2.5" style={{ borderTop: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              onClick={seleccionarTodoElAnio}
+              className="flex-1 text-[11px] font-medium rounded-lg px-2 py-1.5 border border-gray-200 hover:border-blue-400 hover:text-blue-600 transition-colors"
+              style={{ color: 'var(--text-2)' }}
+            >
+              Todo el año
+            </button>
+            <button
+              type="button"
+              disabled={selected.size === 0}
+              onClick={() => onChange(new Set())}
+              className="flex-1 text-[11px] font-medium rounded-lg px-2 py-1.5 border border-gray-200 enabled:hover:border-red-400 enabled:hover:text-red-500 disabled:opacity-40 disabled:cursor-default transition-colors"
+              style={{ color: 'var(--text-2)' }}
+            >
+              Limpiar
+            </button>
+          </div>
         </div>
       )}
     </div>
