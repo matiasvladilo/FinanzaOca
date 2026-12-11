@@ -26,7 +26,9 @@ Las asignaciones son por rol. Confirmar una persona para Finanzas, una por sucur
 
 **Terminado cuando** Finanzas tiene una lista explícita de equivalencias aprobadas, nombres independientes y casos aplazados. El número de candidatos de revisión se obtiene en P2 y P3.
 
-Al 11 de diciembre, con los dos lotes de esa fecha decididos y los traspasos fuera, **quedan 141 nombres por decidir, por 197.605.901 CLP**. De ellos, 77 tienen facturas de los últimos tres meses y concentran 185.822.117; los otros 64 suman 11.783.784 entre todos y 64 son de menos de 100.000 CLP cada uno. Los cuatro más grandes son la mitad del monto, encabezados por `san cristobal` con 67.098.487.
+Al 11 de diciembre, con los dos lotes de esa fecha decididos y los 24 traspasos fuera, **quedan 133 nombres por decidir, por 197.656.683 CLP**. De ellos, 76 tienen facturas de los últimos tres meses y concentran 185.486.542; los otros 57 suman 12.170.141 entre todos. Los cuatro más grandes son la mitad del monto, encabezados por `san cristobal` con 67.098.487.
+
+**Nada de esto afectó el comportamiento vigente de FinanzasOca, verificado el 11 de diciembre.** `master` está en `6125ae9`, igual local que remoto, y producción es `master` en Netlify. La rama `codex/gestion-locales` no está pusheada: el remoto sigue en `a4291a5`. El proyecto de producción `xxmiujtywnnlqmekakzq` tiene **cero** tablas `gestion_locales%`, así que la tabla de catálogos no existe ahí. El catálogo de staging sigue en 73 aprobados y 18 descartados, el mismo estado con que empezó la sesión: los dos lotes están simulados y sin aplicar. Y por diseño, cuando se apliquen tampoco cambian facturas: la columna `proveedor` de la tabla de facturas es `text` sin clave foránea al catálogo, y ninguna otra tabla referencia `gestion_locales_catalogos`. Fusionar retira la variante del selector y no reescribe ningún registro. Lo único que movería números es C3, que no se tocó.
 
 ### Inventario inicial de Sheets del 29 de noviembre de 2026
 
@@ -135,7 +137,7 @@ Los quince nombres con forma de traspaso quedaron **fuera del tercer lote**: no 
 
 **Froneri se parte en dos y la distinción es deliberada.** El lado de helados, `froneri helados` y `FRONERI (SAVORY)`, va a `Savory`. El lado de lácteos, `froneri lacteos`, va con `NESTLE LACTEOS` y `Nestle` a un canónico nuevo, `Nestle Froneri`. Una revisión anterior de esta misma sesión había mandado `froneri lacteos` a `Savory` por parecido de nombre; está mal y se corrigió.
 
-**`COMECH.PV` es un traspaso de Comech a PV**, confirmado el 11 de diciembre, así que sale del catálogo y no se crea. Era el más grande del grupo con sufijo de local: 22 facturas por 3.474.268 CLP registradas en PT y activo en diciembre. Con eso los traspasos que quedan fuera del catálogo son dieciséis nombres, 145 facturas y 6.762.654 CLP.
+**`COMECH.PV` es un traspaso de Comech a PV**, confirmado el 11 de diciembre, así que sale del catálogo y no se crea. Era el más grande del grupo con sufijo de local: 22 facturas por 3.474.268 CLP registradas en PT y activo en diciembre. Después de eso Matías pidió aplicar la misma regla a los ocho restantes con sufijo de local: `COLUN P.V`, `SAVORY P.V`, `EUROPASTRY P.V`, `SUK BILBAO`, `SUK P.T`, `SUK P.V`, `EVERCRISP P.V` y `tienda chinos PV`. Con eso los traspasos que quedan fuera del catálogo son **24 nombres, 163 facturas y 6.711.872 CLP**, listados en `traspasos-fuera-del-catalogo.json` del directorio privado.
 
 **`Soprole Nestle` fue un mal enrolamiento**: era Nestlé, así que va a `Nestle Froneri` y no a `SOPROLE`. `soprole quesos` sí va a `SOPROLE`.
 
