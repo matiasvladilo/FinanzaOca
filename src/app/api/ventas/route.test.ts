@@ -69,9 +69,26 @@ describe('agregarGastos', () => {
     expect(r.porSucursal['Bilbao'].gastos).toBe(200);
   });
 
-  test('descarta años futuros de gastosPorMes (mismo guard que hoy)', () => {
+  test('descarta años absurdos de gastosPorMes (typeo de fecha)', () => {
     const gastos = [factura({ monto: 999, mes: 1, anio: 2099 })];
     const r = agregarGastos(gastos, 1, 2026);
     expect(r.gastosPorMes['2099-01']).toBeUndefined();
+    expect(r.gastosPorMesSucursal['PV']?.['2099-01']).toBeUndefined();
+  });
+
+  // En diciembre se cargan facturas que vencen en enero del año siguiente. Son
+  // el caso normal del negocio (facturas a 30-60 días), no un typeo: tienen que
+  // aparecer en gastosPorMes, porque de ahí sale la lista de meses elegibles
+  // del selector de período en /ventas.
+  test('conserva el año siguiente en gastosPorMes (vencimientos de enero)', () => {
+    const gastos = [
+      factura({ monto: 1000, fecha: '2026-12-05', mes: 12, anio: 2026 }),
+      factura({ monto: 2000, fecha: '2027-01-09', mes: 1,  anio: 2027 }),
+    ];
+    const r = agregarGastos(gastos, 2, 2026);
+    expect(r.gastosPorMes['2026-12']).toBe(1000);
+    expect(r.gastosPorMes['2027-01']).toBe(2000);
+    expect(r.gastosPorMesSucursal['PV']['2027-01']).toBe(2000);
+    expect(r.chartData.map(c => c.gastos)).toEqual([1000, 2000]);
   });
 });

@@ -14,7 +14,8 @@ import { withCacheSWR } from '@/lib/data/cache';
 import { requireAuth } from '@/lib/auth-api';
 import { hoyISOChile } from '@/lib/date-utils';
 
-const CACHE_KEY = 'ventas-v14';
+// v15: gastosPorMes vuelve a incluir los vencimientos del año siguiente.
+const CACHE_KEY = 'ventas-v15';
 
 /**
  * Factura que quedó fuera de los totales porque su fecha de vencimiento
@@ -129,6 +130,17 @@ export interface GastosAgregados {
 }
 
 /**
+ * Último año que se acepta como fecha real de una factura. Una factura cargada
+ * en diciembre puede vencer en enero del año siguiente — ese es el plazo normal
+ * del negocio (30-60 días), no un error de carga. Más allá de eso es un typeo
+ * en la planilla (un "2099" tipeado de más) y se descarta para que no ensucie
+ * la lista de meses del selector de período.
+ */
+function anioTopeValido(anioActual: number): number {
+  return anioActual + 1;
+}
+
+/**
  * Agrega un array de facturas (ya filtrado por quien llama — "hasta hoy" o
  * "mes completo") en el mismo shape que espera el resto de la app. Se llama
  * dos veces desde `fetchVentasRaw`, una por cada variante, para poder
@@ -139,13 +151,14 @@ export function agregarGastos(
   totalTransacciones: number,
   anioActual: number,
 ): GastosAgregados {
+  const anioTope = anioTopeValido(anioActual);
   const ingresos      = gastos.filter(r => r.tipo === 'INGRESO');
   const totalGastos   = gastos.reduce((s, r) => s + r.monto, 0);
   const totalIngresos = ingresos.reduce((s, r) => s + r.monto, 0);
 
   const porMes: Record<string, { mes: number; anio: number; ventas: number; gastos: number }> = {};
   for (const r of gastos) {
-    if (r.anio > anioActual) continue;
+    if (r.anio > anioTope) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!porMes[key]) porMes[key] = { mes: r.mes, anio: r.anio, ventas: 0, gastos: 0 };
     porMes[key].gastos += r.monto;
@@ -165,7 +178,7 @@ export function agregarGastos(
 
   const gastosPorMesSucursal: Record<string, Record<string, number>> = {};
   for (const r of gastos) {
-    if (r.anio > anioActual) continue;
+    if (r.anio > anioTope) continue;
     const key = `${r.anio}-${String(r.mes).padStart(2, '0')}`;
     if (!gastosPorMesSucursal[r.sucursal]) gastosPorMesSucursal[r.sucursal] = {};
     gastosPorMesSucursal[r.sucursal][key] = (gastosPorMesSucursal[r.sucursal][key] ?? 0) + r.monto;
