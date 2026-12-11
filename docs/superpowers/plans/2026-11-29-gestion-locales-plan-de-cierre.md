@@ -73,7 +73,13 @@ Dos puntos que la revisión anterior no podía ver y conviene llevar a Finanzas:
 
 El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con una entrada ya aprobada: los dos lotes anteriores ya absorbieron esas equivalencias.
 
-### Tercer lote, confirmado el 9 de diciembre y todavía sin aplicar
+### Tercer lote, aplicado y verificado el 11 de diciembre
+
+**Aplicado en staging el 11 de diciembre y verificado.** Se aplicó desde el preview local con la sesión de administrador de Matías, para que cada operación quedara en el historial con su actor; no se escribió por SQL con `service_role`, que habría salteado la auditoría. El catálogo pasó de 91 entradas (73 aprobadas, 18 descartadas) a **135 (86 aprobadas, 49 descartadas) y cero pendientes**.
+
+Resultado contra lo simulado, operación por operación: **39 altas, 15 aprobaciones y 24 fusiones, cero errores y cero salteadas**, exactamente las 78 previstas. Una segunda pasada del mismo lote dio **cero operaciones**, que es la comprobación de idempotencia que pide C1. Después se aplicaron las reversiones: cinco altas, dos aprobaciones y ocho resoluciones, incluido el reapunte de `aceitunas` de `Aceituna` a `Deleite aceitunas`, hecho **antes** de descartar `Aceituna` para que la fusión no apuntara ni un instante a una entrada descartada.
+
+Verificación de integridad sobre las 135 entradas: **cero fusiones apuntando a algo que no esté aprobado, cero entradas incoherentes y cero pendientes**. En la UI, el `datalist` de «Proveedor o emisor» ofrece **86 opciones**, las 86 aprobadas, con `Savory` y `Nestle Froneri` presentes y separados —la distinción más delicada del día— y sin ninguna de las 26 variantes fusionadas ni de los traspasos comprobados. Sin errores de consola.
 
 Matías confirmó veintiún grupos. El lote está en el directorio privado y simula **78 operaciones: 39 altas, 15 aprobaciones y 24 fusiones, con cero conflictos y cero operaciones en la segunda pasada**. Las reversiones van en su propio archivo y el simulador rechaza sus cinco entradas con el motivo `Variante resuelta previamente`, que es lo que tiene que hacer: cada una deshace una decisión del lote anterior y se aplica a mano con su motivo.
 
