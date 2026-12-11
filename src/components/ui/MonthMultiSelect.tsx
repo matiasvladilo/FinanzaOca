@@ -38,6 +38,37 @@ function formatLabel(mesesOrdenados: string[]): string {
   return `${mesesOrdenados.length} meses`;
 }
 
+/**
+ * Años únicos presentes en la lista de meses, de más viejo a más nuevo.
+ * Es el orden en que se dibujan las pestañas.
+ */
+export function aniosDisponibles(mesesDisponibles: string[]): string[] {
+  const anios = new Set<string>();
+  for (const m of mesesDisponibles) {
+    const anio = m.slice(0, 4);
+    if (/^\d{4}$/.test(anio)) anios.add(anio);
+  }
+  return [...anios].sort();
+}
+
+/**
+ * En qué año abrir el panel: el del mes elegido más reciente, para que el
+ * usuario caiga parado sobre lo que ya tiene seleccionado.
+ *
+ * Si no hay nada elegido —o lo elegido quedó en un año que ya no tiene datos,
+ * que puede pasar si la planilla cambia— abre en el año más reciente con
+ * datos. Sin ningún mes disponible devuelve el año en curso, que es lo único
+ * sensato que se puede mostrar.
+ */
+export function anioInicial(selected: Set<string>, mesesDisponibles: string[]): string {
+  const anios = aniosDisponibles(mesesDisponibles);
+  const ordenados = [...selected].sort();
+  const ultimo = ordenados[ordenados.length - 1];
+  const anioDeUltimo = ultimo?.slice(0, 4);
+  if (anioDeUltimo && anios.includes(anioDeUltimo)) return anioDeUltimo;
+  return anios[anios.length - 1] ?? String(new Date().getFullYear());
+}
+
 export default function MonthMultiSelect({ mesesDisponibles, selected, onChange, label = 'Período' }: MonthMultiSelectProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
