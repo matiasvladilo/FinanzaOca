@@ -71,7 +71,9 @@ El ejercicio no encontró ningún pendiente cuyo nombre normalizado coincida con
 
 ### Tercer lote, confirmado el 9 de diciembre y todavía sin aplicar
 
-Matías confirmó quince grupos. El lote está en el directorio privado y simula **66 operaciones: 33 altas, 12 aprobaciones y 21 fusiones, con cero conflictos y cero operaciones en la segunda pasada**.
+Matías confirmó veinte grupos. El lote está en el directorio privado y simula **76 operaciones: 38 altas, 15 aprobaciones y 23 fusiones, con cero conflictos y cero operaciones en la segunda pasada**. Las reversiones van en su propio archivo y el simulador rechaza sus cinco entradas con el motivo `Variante resuelta previamente`, que es lo que tiene que hacer: cada una deshace una decisión del lote anterior y se aplica a mano con su motivo.
+
+`moldes pasteleria`, `Gas Pasteleria` y `activos pasteleria` entran como gastos de Producción, no como traspasos: Matías aclaró que son gastos de la pastelería. Se aprueban tal cual para que el selector los ofrezca y nadie vuelva a inventar variantes, aunque sean categorías de gasto y no proveedores con nombre propio.
 
 | Canónico | Absorbe |
 | --- | --- |
@@ -82,7 +84,7 @@ Matías confirmó quince grupos. El lote está en el directorio privado y simula
 | `Piyan` | `bazar piyan`, `MARY LUZ BAZAR`, `bazar y electronica` |
 | `CAROZZI` | `COSTA CAROZZI/ TAURUS`, `Taurus` |
 | `Café Marley` | `INSUMOS CAFE` |
-| `Savory` | `froneri helados`, `FRONERI (SAVORY)`, `froneri lacteos` |
+| `Savory` | `froneri helados`, `FRONERI (SAVORY)` |
 | `Chinos` | — |
 | `Helados de Perro` | `Helados Perro`, `HELADO PERROS` |
 | `Ghali` | `GHALI KOMBUCHA` |
@@ -91,6 +93,10 @@ Matías confirmó quince grupos. El lote está en el directorio privado y simula
 | `Castellana` | `LA CASTELLANA`, `COLIUMO` |
 | `Huevos Cordillera` | `hernan benjamin huevos`, `queso de cabra` |
 | `huevos francisco` | — |
+| `Distribuidora Oca` | `frutos secos dist`, `FRUTOS OCA`, `distribudoca` |
+| `moldes pasteleria` | — |
+| `Gas Pasteleria` | — |
+| `activos pasteleria` | — |
 
 La decisión de fondo en paltas fue **unir variantes y no proveedores**: los genéricos quedan juntos y cada proveedor con nombre propio conserva su entrada, para no perder la comparación de precios entre proveedores de palta. `paltifrut` no se toca.
 
@@ -117,6 +123,16 @@ Matías señaló que **todo nombre que mencione un local, OCA o un préstamo es 
 Lo que hace el código hoy, verificado: `normalizeProveedorName` unifica las variantes de Panadería para que no aparezcan como tres proveedores distintos en Top Proveedores, en `src/lib/data/gastos.ts` y en `src/app/api/ventas/handler.ts`. **No hay ninguna exclusión por ser compra interna.** La consecuencia es que el proveedor más grande del tablero es la propia empresa. Para el gasto de un local aislado eso es correcto, porque comprarle a Producción le cuesta plata de verdad; en la vista consolidada y en el ranking no lo es. Separar una cosa de la otra es trabajo de C3 y no se tocó.
 
 Los quince nombres con forma de traspaso quedaron **fuera del tercer lote**: no están en el catálogo, así que no crearlos alcanza para que el selector no los ofrezca y no hace falta rechazarlos. Los nueve con sufijo de local quedaron pendientes porque no todos son lo mismo: `COMECH.PV` tiene 22 facturas por 3.474.268 CLP registradas en PT y sigue activo en diciembre, lo que se parece más a una sucursal del proveedor que a un traspaso, mientras que `COLUN P.V`, `SAVORY P.V` y `EUROPASTRY P.V` tienen monto negativo, que es la forma de un descargo entre locales.
+
+### Decisiones del 11 de diciembre
+
+**Lo que viene de la Distribuidora se escribe `Distribuidora Oca`.** `frutos secos dist` (PT) y `FRUTOS OCA` (PV) se fusionan ahí, igual que el typo `distribudoca` (Producción, 5 facturas), que había quedado suelto al lado del `distribuidoca` ya fusionado.
+
+**`Frutos Secos` queda como el único proveedor universal de frutos secos** y no se toca. Cada local lo escribía distinto: el 93 % de `Frutos Secos` es Bilbao, PT empezó a escribir `frutos secos dist` y PV `FRUTOS OCA`. El gasto que antes tomaba Bilbao lo asume Producción de ahora en adelante, pero eso no es asunto del catálogo: la sucursal es un campo aparte de la factura. La instrucción explícita fue **no tocar nada hacia atrás**, y eso es justamente lo que el catálogo garantiza: fusionar retira la variante del selector y no reescribe ningún registro guardado.
+
+**Froneri se parte en dos y la distinción es deliberada.** El lado de helados, `froneri helados` y `FRONERI (SAVORY)`, va a `Savory`. El lado de lácteos, `froneri lacteos`, va con `NESTLE LACTEOS` y `Nestle` a un canónico nuevo, `Nestle Froneri`. Una revisión anterior de esta misma sesión había mandado `froneri lacteos` a `Savory` por parecido de nombre; está mal y se corrigió.
+
+**`PALTIFRUT` está muerto**: 28 facturas por 2.154.495 CLP en La Reina, PT y PV, y ninguna en los últimos dos meses; el último vencimiento es del 12 de agosto de 2026. Igual `Nestle`, cuya última factura venció el 29 de septiembre, y `NESTLE LACTEOS` en PT, cortado en octubre. Las cifras históricas de un nombre no dicen si sigue vigente; hay que mirar el último vencimiento.
 
 Los canónicos de `Castellana` y `Huevos Cordillera` se eligieron por volumen de facturas, no por razón social: conviene confirmarlos antes de aplicar, porque es el nombre que van a mostrar los informes. `BOSQUE LUZ` parece la razón social de `RESACA` y `hernan benjamin` la persona detrás de `Huevos Cordillera`, que además vende queso de cabra, así que ese canónico puede quedar angosto.
 
