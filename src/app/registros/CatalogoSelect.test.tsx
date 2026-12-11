@@ -16,14 +16,18 @@ function mockCatalogo(entradas: { id: string; valor: string; estado: string }[])
 
 const proveedor = { id: '1', valor: 'Molinos del Sur', estado: 'aprobado' };
 
-/** Las opciones viven en un <datalist>, que no se renderiza: Testing Library
- *  las trata como ocultas, así que se leen del DOM directamente. */
+/** La lista solo existe cuando está abierta: el campo la abre al enfocarse. */
 function opciones() {
-  return [...document.querySelectorAll('datalist option')].map((o) => o.getAttribute('value'));
+  return screen.queryAllByRole('option').map((o) => o.textContent?.replace(/\s*pendiente$/, '') ?? '');
 }
 
-function esperarOpciones() {
-  return waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+async function abrir(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByLabelText('Proveedor o emisor'));
+  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+}
+
+function esperarCatalogo() {
+  return waitFor(() => expect(fetch).toHaveBeenCalled());
 }
 
 test('ofrece las entradas aprobadas y pendientes, nunca las descartadas', async () => {
@@ -32,9 +36,10 @@ test('ofrece las entradas aprobadas y pendientes, nunca las descartadas', async 
     { id: '2', valor: 'Lácteos del Valle', estado: 'pendiente' },
     { id: '3', valor: 'molinos sur', estado: 'descartado' },
   ]);
+  const user = userEvent.setup();
   render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
 
-  await esperarOpciones();
+  await abrir(user);
   expect(opciones()).toEqual(['Molinos del Sur', 'Lácteos del Valle']);
 });
 
@@ -42,7 +47,7 @@ test('ofrece agregar al catálogo solo cuando el texto no coincide', async () =>
   mockCatalogo([proveedor]);
   const user = userEvent.setup();
   render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
-  await esperarOpciones();
+  await esperarCatalogo();
 
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Molinos del Sur');
   expect(screen.queryByRole('button', { name: /Agregar al catálogo/ })).not.toBeInTheDocument();
@@ -56,7 +61,7 @@ test('agregar envía el valor normalizado y avisa que queda pendiente', async ()
   const fetchMock = mockCatalogo([proveedor]);
   const user = userEvent.setup();
   render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
-  await esperarOpciones();
+  await esperarCatalogo();
 
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Panificadora   Nueva');
   await user.click(screen.getByRole('button', { name: /Agregar al catálogo/ }));
@@ -70,7 +75,7 @@ test('la comparación ignora mayúsculas y espacios repetidos', async () => {
   mockCatalogo([proveedor]);
   const user = userEvent.setup();
   render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
-  await esperarOpciones();
+  await esperarCatalogo();
 
   await user.type(screen.getByLabelText('Proveedor o emisor'), '  molinos   DEL sur ');
   expect(screen.queryByRole('button', { name: /Agregar al catálogo/ })).not.toBeInTheDocument();
@@ -84,9 +89,95 @@ test('el valor viaja en el formulario con el nombre del campo', async () => {
       <CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />
     </form>,
   );
-  await esperarOpciones();
+  await esperarCatalogo();
 
   await user.type(screen.getByLabelText('Proveedor o emisor'), 'Molinos del Sur');
   const datos = new FormData(screen.getByTestId('formulario') as HTMLFormElement);
   expect(datos.get('proveedor')).toBe('Molinos del Sur');
+});
+
+test('muestra todas las opciones al abrir y las filtra al escribir', async () => {
+  mockCatalogo([
+    proveedor,
+    { id: '2', valor: 'Café Marley', estado: 'aprobado' },
+    { id: '3', valor: 'Lácteos del Valle', estado: 'aprobado' },
+  ]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+
+  await abrir(user);
+  expect(opciones()).toHaveLength(3);
+
+  // Buscar por una parte del nombre, no solo por el principio.
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'marley');
+  expect(opciones()).toEqual(['Café Marley']);
+});
+
+test('la lista se recorre sin empujar el formulario', async () => {
+  mockCatalogo([proveedor]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await abrir(user);
+
+  const lista = screen.getByRole('listbox');
+  expect(lista.className).toMatch(/overflow-y-auto/);
+  expect(lista.className).toMatch(/max-h-/);
+  expect(lista.className).toMatch(/absolute/);
+});
+
+test('se elige una opción con el teclado sin enviar el formulario', async () => {
+  mockCatalogo([proveedor, { id: '2', valor: 'Café Marley', estado: 'aprobado' }]);
+  const enviar = vi.fn((e: React.FormEvent) => e.preventDefault());
+  const user = userEvent.setup();
+  render(
+    <form data-testid="formulario" onSubmit={enviar}>
+      <CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />
+    </form>,
+  );
+  await abrir(user);
+
+  await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+  expect(screen.getByLabelText('Proveedor o emisor')).toHaveValue('Café Marley');
+  expect(enviar).not.toHaveBeenCalled();
+  const datos = new FormData(screen.getByTestId('formulario') as HTMLFormElement);
+  expect(datos.get('proveedor')).toBe('Café Marley');
+});
+
+test('Escape cierra la lista y deja lo escrito', async () => {
+  mockCatalogo([proveedor]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await abrir(user);
+
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Molinos');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Proveedor o emisor')).toHaveValue('Molinos');
+});
+
+test('form.reset() limpia el campo y cierra la lista', async () => {
+  mockCatalogo([proveedor]);
+  const user = userEvent.setup();
+  render(
+    <form data-testid="formulario">
+      <CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />
+    </form>,
+  );
+  await abrir(user);
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Molinos del Sur');
+
+  (screen.getByTestId('formulario') as HTMLFormElement).reset();
+  await waitFor(() => expect(screen.getByLabelText('Proveedor o emisor')).toHaveValue(''));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Agregar al catálogo/ })).not.toBeInTheDocument();
+});
+
+test('avisa cuando una entrada todavía está pendiente de revisión', async () => {
+  mockCatalogo([proveedor, { id: '2', valor: 'Panificadora Nueva', estado: 'pendiente' }]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await abrir(user);
+
+  const pendiente = screen.getAllByRole('option').find((o) => /Panificadora Nueva/.test(o.textContent ?? ''));
+  expect(pendiente?.textContent).toMatch(/pendiente/);
 });

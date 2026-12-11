@@ -238,9 +238,14 @@ test('informa el período cerrado y conserva los campos del alta', async () => {
   expect(screen.getByLabelText('Monto (CLP)')).toHaveValue(String(record.monto));
 });
 
-/** Las opciones viven en un <datalist>, que no se renderiza. */
+/** La lista del catálogo solo existe abierta: el campo la abre al enfocarse. */
 function opciones() {
-  return [...document.querySelectorAll('datalist option')].map((o) => o.getAttribute('value'));
+  return screen.queryAllByRole('option').map((o) => o.textContent?.replace(/\s*pendiente$/, '') ?? '');
+}
+
+async function abrirTipo(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByLabelText('Tipo de merma'));
+  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
 }
 
 test('el tipo de merma se elige del catálogo', async () => {
@@ -250,9 +255,10 @@ test('el tipo de merma se elige del catálogo', async () => {
     { id: 't3', valor: 'corporativos', estado: 'descartado' },
   ];
   mockApi();
+  const user = userEvent.setup();
   render(<MermaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
 
-  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+  await abrirTipo(user);
   expect(opciones()).toEqual(expect.arrayContaining(['Corporativo', 'Vencido']));
   expect(opciones()).not.toContain('corporativos');
 });
@@ -263,7 +269,7 @@ test('con tipo Corporativo el segundo campo pide la persona que retiró', async 
   const user = userEvent.setup();
   render(<MermaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
 
-  await waitFor(() => expect(opciones().length).toBeGreaterThan(0));
+  await abrirTipo(user);
   expect(screen.getByLabelText('Producto o descripción')).toBeInTheDocument();
 
   await user.type(screen.getByLabelText('Tipo de merma'), 'Corporativo');
