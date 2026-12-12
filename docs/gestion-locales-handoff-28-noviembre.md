@@ -56,7 +56,7 @@ Cada una costó un ciclo de depuración:
 - **Un input controlado rompe `form.reset()`.** El selector del catálogo va sin controlar, con escucha del evento `reset`.
 - **El linter rechaza llamar desde un efecto a una función externa con `setState`.** El patrón del repo es definir la función `async` dentro del efecto, como en `InvoiceHistory`.
 - **`vi.useFakeTimers()` y `userEvent` se cuelgan juntos.** Para fechas en pruebas con interacción, calcular respecto del mes real. Tres pruebas de `FacturasWorkspace` no lo hicieron y caducaron solas al cambiar de mes: su vencimiento fijo de noviembre pasó a caer fuera del mes en curso, el primer envío empezó a pedir confirmación y el guardado nunca ocurrió. Se corrigió el 9 de diciembre usando el ayudante `diaQuinceDesplazado` que el mismo archivo ya tenía.
-- **Las opciones de un `<datalist>` están ocultas** para Testing Library: se leen del DOM.
+- **El índice único del catálogo no protege contra tildes ni plurales.** Normaliza mayúsculas y espacios, nada más. Así nacieron `PALTA`/`PALTAS`, `VERDURA`/`VERDURAS`, `Produccion`/`Producción` y cuatro pares más en merma. **No se puede endurecer el índice**: las variantes ya fusionadas conviven a propósito con su canónica —son lo que le dice al selector que esa grafía apunta a la otra— y un índice más estricto rechazaría justamente esas filas; al 12 de diciembre son trece pares. La protección va **al crear**, en `src/lib/gestion-locales/catalogo-equivalencia.ts`, que usan la ruta y el selector.
 - **La fecha local no se arma con `toISOString()`**: devuelve UTC y en Chile adelanta un día desde las 21:00.
 - **`npx tsc` se cuelga** en el sandbox; usar `node node_modules/typescript/bin/tsc`.
 - **Vitest necesita `--pool=forks`** en el árbol principal.

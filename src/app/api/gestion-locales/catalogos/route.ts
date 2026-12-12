@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getRecordsActor } from '@/lib/gestion-locales/authorization';
 import { validarCatalogoNombre, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
+import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { CatalogoStoreError, openCatalogoStore } from '@/lib/gestion-locales/catalogo-store';
 import { readRecordsFields, recordsReply as reply } from '@/lib/gestion-locales/records-api';
 import { SESSION_COOKIE } from '@/lib/session-cookies';
@@ -54,7 +55,16 @@ export async function POST(req: NextRequest) {
   if (!valor) return invalid();
 
   try {
-    await (await store(req)).create(catalogo, valor);
+    const abierto = await store(req);
+    // El índice único solo protege contra mayúsculas y espacios. Acá se frena
+    // además la tilde y el plural, que es como nacieron los duplicados que
+    // hubo que fusionar después. No puede ser una restricción de la tabla:
+    // las variantes ya fusionadas conviven con su canónica a propósito.
+    const equivalente = buscarEquivalente(await abierto.list(catalogo), valor);
+    if (equivalente) {
+      return reply({ message: `Ya existe como «${equivalente.valor}». Elegí esa opción de la lista.` }, 409);
+    }
+    await abierto.create(catalogo, valor);
     return reply({ ok: true }, 201);
   } catch (error) {
     return failure(error, 'No se pudo crear la entrada.');

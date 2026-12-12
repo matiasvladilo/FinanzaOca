@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import {
   CATALOGO_API_PATH, catalogoLimite, type CatalogoEntrada, type CatalogoNombre,
 } from '@/lib/gestion-locales/catalogo-contract';
+import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { controlClass, focusClass } from './facturas/invoice-ui';
 
 /** Misma normalización que el índice único de la tabla: así el selector
@@ -80,6 +81,10 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   );
   const escrito = clave(valor);
   const yaExiste = disponibles.some((entrada) => clave(entrada.valor) === escrito);
+  // Lo mismo que frena el servidor, pero antes de pedirlo: si lo escrito es
+  // la misma entrada con otra tilde o en plural, no se ofrece crearla sino
+  // usar la que ya está.
+  const equivalente = yaExiste ? null : buscarEquivalente(entradas, valor);
 
   // Con el campo vacío se ofrecen todas; al escribir se filtra por coincidencia
   // en cualquier parte del nombre, que es como la gente busca «marley» para
@@ -238,7 +243,20 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
           </ul>
         )}
       </div>
-      {escrito && !yaExiste && (
+      {escrito && !yaExiste && equivalente && (
+        <p className="mt-1 text-[12px] text-[var(--text-2)]">
+          Ya existe como{' '}
+          <button
+            type="button"
+            onClick={() => elegir(equivalente)}
+            className={`cursor-pointer font-semibold text-[var(--brand-navy)] underline ${focusClass}`}
+          >
+            {equivalente.valor}
+          </button>
+          . Se diferencia solo por una tilde o el plural.
+        </p>
+      )}
+      {escrito && !yaExiste && !equivalente && (
         <button
           type="button"
           onClick={agregar}

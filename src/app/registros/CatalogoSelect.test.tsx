@@ -181,3 +181,44 @@ test('avisa cuando una entrada todavía está pendiente de revisión', async () 
   const pendiente = screen.getAllByRole('option').find((o) => /Panificadora Nueva/.test(o.textContent ?? ''));
   expect(pendiente?.textContent).toMatch(/pendiente/);
 });
+
+test('no ofrece crear lo que ya existe con otra tilde o en plural', async () => {
+  mockCatalogo([
+    { id: '1', valor: 'Produccion', estado: 'aprobado' },
+    { id: '2', valor: 'PALTA', estado: 'aprobado' },
+  ]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await esperarCatalogo();
+
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Producción');
+  expect(screen.queryByRole('button', { name: /Agregar al catálogo/ })).not.toBeInTheDocument();
+  expect(screen.getByText(/Ya existe como/)).toBeInTheDocument();
+
+  await user.clear(screen.getByLabelText('Proveedor o emisor'));
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'paltas');
+  expect(screen.getByRole('button', { name: 'PALTA' })).toBeInTheDocument();
+});
+
+test('el aviso de equivalencia deja elegir la entrada que ya está', async () => {
+  mockCatalogo([{ id: '1', valor: 'PALTA', estado: 'aprobado' }]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await esperarCatalogo();
+
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Paltas');
+  await user.click(screen.getByRole('button', { name: 'PALTA' }));
+  expect(screen.getByLabelText('Proveedor o emisor')).toHaveValue('PALTA');
+  expect(screen.queryByText(/Ya existe como/)).not.toBeInTheDocument();
+});
+
+test('un nombre realmente nuevo sigue ofreciendo el alta', async () => {
+  mockCatalogo([{ id: '1', valor: 'PALTA', estado: 'aprobado' }]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await esperarCatalogo();
+
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Molinos del Sur');
+  expect(screen.getByRole('button', { name: /Agregar al catálogo/ })).toBeInTheDocument();
+  expect(screen.queryByText(/Ya existe como/)).not.toBeInTheDocument();
+});
