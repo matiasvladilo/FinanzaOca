@@ -195,6 +195,16 @@ Los canónicos de `Castellana` y `Huevos Cordillera` se eligieron por volumen de
 
   **Duplicados evitados.** Antes de cargar aparecieron cinco pares que son el mismo valor escrito distinto y que la clave del catálogo no colapsa porque no normaliza tildes ni plurales: `Produccion`/`Producción`, `platano`/`Plátano`, `PAPAS`/`papa`, `empanada`/`Empanadas` y `Sopaipillas`/`sopaipilla`. Cargarlos por separado habría repetido en merma el problema que se acababa de limpiar en proveedores.
 
+- [x] **C4 ter. El producto se ofrece según el tipo de merma.** Cargando una merma de Verdura el selector ofrecía igual `QUEQUE` y `Soprole`, que son de Produccion y de Productos, porque la lista de productos era una sola y plana. La migración `20261212120000_gestion_locales_producto_pertenece_a_tipo.sql` agrega la pertenencia, el panel de administración la asigna y la decisión queda en el historial como cualquier otra.
+
+  La pertenencia es **opcional a propósito**: un producto sin tipo se sigue ofreciendo para todos, así nada queda inalcanzable mientras se completan, y un tipo que no está en el catálogo no filtra nada en vez de dejar el campo vacío. `Otros` quedó deliberadamente sin tipo, por comodín.
+
+  Se sembraron las 36 asignaciones con el tipo dominante de cada producto en el histórico. El resultado en el formulario: Verdura pasa de 37 opciones a 15, Produccion ofrece 16, Productos 7 y Fruta 2. `Producción` con tilde filtra igual que sin ella.
+
+  Dos cosas que aparecieron al construirlo y conviene no repetir:
+  - **La ruta del relay es `/catalogos/tipo`, sin guion bajo.** La expresión de prefijos que corre antes de la tabla de rutas solo admite minúsculas, así que `/asignar_tipo` daría 404 aunque esté listada. Es una vuelta de tuerca de la trampa ya documentada.
+  - **La siembra asignó el tipo a la variante descartada `Plátano` en vez de a `platano`**, porque el script mapeaba los productos con una clave que ignora tildes y las dos colisionaban. Se corrigió con dos operaciones auditadas. Al normalizar para buscar una entrada conviene usar la clave del índice único, no la aproximada.
+
 - [ ] **C4 bis. Lo que quedó fuera de la carga inicial de merma.** Tres cosas, todas deliberadas y ninguna bloqueante, porque el campo acepta texto libre y lo nuevo entra como pendiente.
   - **Los 134 productos de menos de cinco apariciones**, que son el 11,4 % de las filas. Revisar la cola cuando haya un par de meses de uso real: lo que se repita en el formulario nuevo merece entrar, lo que no, no.
   - **Los nueve tipos de una sola aparición** que son productos o notas en la columna del tipo. Si alguno vuelve a aparecer, es señal de que falta un tipo real, no de que haya que crearlo tal cual.
