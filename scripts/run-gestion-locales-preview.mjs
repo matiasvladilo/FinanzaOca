@@ -32,6 +32,9 @@ const routes = new Map([
   ['/catalogos', { resource: 'gestion_locales_catalogos', methods: ['GET'], allowQuery: true }],
   ['/catalogos/crear', { resource: 'rpc/gestion_locales_catalogo_crear', methods: ['POST'], allowQuery: false }],
   ['/catalogos/resolver', { resource: 'rpc/gestion_locales_catalogo_resolver', methods: ['POST'], allowQuery: false }],
+  // Sin guion bajo en el path: la expresión de prefijos de más abajo solo
+  // admite minúsculas, y una ruta con «_» quedaría en 404 aunque esté acá.
+  ['/catalogos/tipo', { resource: 'rpc/gestion_locales_catalogo_asignar_tipo', methods: ['POST'], allowQuery: false }],
 ]);
 const maximumBodyBytes = 24 * 1024;
 const upstreamTimeoutMilliseconds = 15_000;

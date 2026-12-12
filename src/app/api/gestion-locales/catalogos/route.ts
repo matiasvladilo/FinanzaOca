@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getRecordsActor } from '@/lib/gestion-locales/authorization';
-import { validarCatalogoNombre, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
+import { validarAsignacionTipo, validarCatalogoNombre, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
 import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
+import { productosDelTipo } from '@/lib/gestion-locales/catalogo-pertenencia';
 import { CatalogoStoreError, openCatalogoStore } from '@/lib/gestion-locales/catalogo-store';
 import { readRecordsFields, recordsReply as reply } from '@/lib/gestion-locales/records-api';
 import { SESSION_COOKIE } from '@/lib/session-cookies';
@@ -36,7 +37,16 @@ export async function GET(req: NextRequest) {
   const catalogo = validarCatalogoNombre(req.nextUrl.searchParams.get('catalogo'));
   if (!catalogo) return invalid();
   try {
-    return reply({ entradas: await (await store(req)).list(catalogo) });
+    const abierto = await store(req);
+    const entradas = await abierto.list(catalogo);
+    // Al cargar una merma de Verdura no tiene sentido ofrecer QUEQUE. El
+    // filtro vive acá y no en el cliente para que el selector no tenga que
+    // conocer el catálogo de tipos.
+    const tipo = req.nextUrl.searchParams.get('tipo');
+    if (catalogo === 'producto_merma' && tipo) {
+      return reply({ entradas: productosDelTipo(entradas, await abierto.list('tipo_merma'), tipo) });
+    }
+    return reply({ entradas });
   } catch (error) {
     return failure(error, 'No se pudo cargar el catálogo.');
   }
@@ -80,6 +90,20 @@ export async function PATCH(req: NextRequest) {
 
   const body = await readRecordsFields(req, 'Revisa los datos del catálogo.');
   if (body instanceof NextResponse) return body;
+
+  // Dos operaciones distintas sobre la misma entrada: resolver su estado o
+  // asignarle el tipo al que pertenece. Se distinguen por los campos.
+  if ('perteneceA' in (body as Record<string, unknown>)) {
+    const asignacion = validarAsignacionTipo(body);
+    if (!asignacion) return invalid();
+    try {
+      await (await store(req)).assignType(asignacion);
+      return reply({ ok: true });
+    } catch (error) {
+      return failure(error, 'No se pudo asignar el tipo.');
+    }
+  }
+
   const resolucion = validarResolucion(body);
   if (!resolucion) return invalid();
 

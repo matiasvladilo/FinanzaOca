@@ -43,6 +43,7 @@ export default function MermaInputs({ errors, today, initial, branchField }: {
             initialValue={initial?.producto}
             required
             errors={errors}
+            filtrarPorTipo={tipo}
           />
         )}
       </div>

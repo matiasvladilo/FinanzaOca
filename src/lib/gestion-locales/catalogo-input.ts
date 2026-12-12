@@ -39,3 +39,18 @@ export function validarResolucion(body: unknown) {
   if (destino !== null && estado !== 'descartado') return null;
   return { id, estado, destino, motivo };
 }
+
+/** Asignar el tipo al que pertenece un producto de merma. `tipo` nulo la
+ *  limpia, que es distinto de mandar un tipo inválido. */
+export function validarAsignacionTipo(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const campos = body as Record<string, unknown>;
+  const id = typeof campos.id === 'string' && UUID.test(campos.id) ? campos.id : null;
+  const crudo = campos.perteneceA;
+  const tipo = crudo === null || crudo === undefined
+    ? null
+    : (typeof crudo === 'string' && UUID.test(crudo) ? crudo : undefined);
+  const motivo = typeof campos.motivo === 'string' ? campos.motivo.trim() : '';
+  if (!id || !motivo || tipo === undefined) return null;
+  return { id, tipo, motivo };
+}

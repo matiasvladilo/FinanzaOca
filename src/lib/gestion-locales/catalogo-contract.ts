@@ -22,10 +22,13 @@ export type CatalogoEntrada = {
   valor: string;
   estado: CatalogoEstado;
   fusionadoEn: string | null;
+  /** Solo en producto_merma: el tipo de merma al que pertenece. */
+  perteneceA: string | null;
   revision: number;
   creadoPor: string;
 };
 
 export const CATALOGO_COLUMNS = [
-  'id', 'catalogo', 'valor', 'estado', 'fusionadoEn:fusionado_en', 'revision', 'creadoPor:created_by',
+  'id', 'catalogo', 'valor', 'estado', 'fusionadoEn:fusionado_en', 'perteneceA:pertenece_a',
+  'revision', 'creadoPor:created_by',
 ].join(',');

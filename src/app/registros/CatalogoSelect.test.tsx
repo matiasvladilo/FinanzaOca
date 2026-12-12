@@ -222,3 +222,25 @@ test('un nombre realmente nuevo sigue ofreciendo el alta', async () => {
   expect(screen.getByRole('button', { name: /Agregar al catálogo/ })).toBeInTheDocument();
   expect(screen.queryByText(/Ya existe como/)).not.toBeInTheDocument();
 });
+
+test('pide los productos del tipo elegido y recarga al cambiarlo', async () => {
+  const fetchMock = mockCatalogo([{ id: '1', valor: 'Tomate', estado: 'aprobado' }]);
+  const { rerender } = render(
+    <CatalogoSelect catalogo="producto_merma" name="producto" label="Producto o descripción" filtrarPorTipo="Verdura" />,
+  );
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  const consultas = () => fetchMock.mock.calls.map(([url]) => String(url));
+  expect(consultas().some((u) => u.includes('catalogo=producto_merma') && u.includes('tipo=Verdura'))).toBe(true);
+
+  rerender(
+    <CatalogoSelect catalogo="producto_merma" name="producto" label="Producto o descripción" filtrarPorTipo="Produccion" />,
+  );
+  await waitFor(() => expect(consultas().some((u) => u.includes('tipo=Produccion'))).toBe(true));
+});
+
+test('sin tipo elegido no acota la consulta', async () => {
+  const fetchMock = mockCatalogo([{ id: '1', valor: 'Tomate', estado: 'aprobado' }]);
+  render(<CatalogoSelect catalogo="producto_merma" name="producto" label="Producto o descripción" filtrarPorTipo="  " />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('tipo='))).toBe(true);
+});

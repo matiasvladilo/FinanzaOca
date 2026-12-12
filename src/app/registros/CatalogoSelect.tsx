@@ -14,7 +14,7 @@ function clave(valor: string) {
   return valor.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
-export default function CatalogoSelect({ catalogo, name, label, initialValue, required, errors, onValueChange }: {
+export default function CatalogoSelect({ catalogo, name, label, initialValue, required, errors, onValueChange, filtrarPorTipo }: {
   catalogo: CatalogoNombre;
   name: string;
   label: string;
@@ -23,6 +23,8 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   errors?: Partial<Record<string, string>>;
   /** Para los formularios que cambian otro campo según lo elegido acá. */
   onValueChange?: (valor: string) => void;
+  /** Solo en producto_merma: acota la lista al tipo de merma elegido. */
+  filtrarPorTipo?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -41,13 +43,15 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
 
   const cargar = useCallback(async () => {
     try {
-      const response = await fetch(`${CATALOGO_API_PATH}?catalogo=${catalogo}`, { cache: 'no-store' });
+      const tipo = filtrarPorTipo?.trim();
+      const consulta = new URLSearchParams({ catalogo, ...(tipo ? { tipo } : {}) });
+      const response = await fetch(`${CATALOGO_API_PATH}?${consulta}`, { cache: 'no-store' });
       const body: { entradas?: CatalogoEntrada[] } | null = await response.json().catch(() => null);
       if (Array.isArray(body?.entradas)) setEntradas(body.entradas);
     } catch {
       // Sin catálogo el campo sigue aceptando texto libre: no se bloquea la carga.
     }
-  }, [catalogo]);
+  }, [catalogo, filtrarPorTipo]);
 
   useEffect(() => { void cargar(); }, [cargar]);
 

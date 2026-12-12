@@ -7,7 +7,9 @@ import {
 } from '@/lib/gestion-locales/catalogo-contract';
 import { controlClass, errorClass, panelClass, primaryButton, secondaryButton } from '../facturas/invoice-ui';
 
-type Accion = { id: string; valor: string; estado: 'aprobado' | 'descartado'; fusionar: boolean };
+type Accion =
+  | { clase: 'resolver'; id: string; valor: string; estado: 'aprobado' | 'descartado'; fusionar: boolean }
+  | { clase: 'tipo'; id: string; valor: string };
 
 export default function CatalogosPanel() {
   const [catalogo, setCatalogo] = useState<CatalogoNombre>('proveedor');
@@ -15,6 +17,9 @@ export default function CatalogosPanel() {
   const [accion, setAccion] = useState<Accion | null>(null);
   const [motivo, setMotivo] = useState('');
   const [destino, setDestino] = useState('');
+  // Los tipos se cargan aparte: son de otro catálogo que el de la lista.
+  const [tipos, setTipos] = useState<CatalogoEntrada[]>([]);
+  const [tipoElegido, setTipoElegido] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
 
@@ -37,7 +42,22 @@ export default function CatalogosPanel() {
       }
     }
 
+    async function cargarTipos() {
+      if (catalogo !== 'producto_merma') { setTipos([]); return; }
+      try {
+        const response = await fetch(`${CATALOGO_API_PATH}?catalogo=tipo_merma`, {
+          signal: request.signal, cache: 'no-store',
+        });
+        const body: { entradas?: CatalogoEntrada[] } | null = await response.json().catch(() => null);
+        if (request.signal.aborted) return;
+        setTipos((body?.entradas ?? []).filter((entrada) => entrada.estado === 'aprobado'));
+      } catch {
+        // Sin tipos el panel sigue resolviendo estados; solo no se asigna.
+      }
+    }
+
     void cargar();
+    void cargarTipos();
     return () => request.abort();
   }, [catalogo, recarga]);
 
@@ -49,34 +69,48 @@ export default function CatalogosPanel() {
       : a.estado === 'pendiente' ? -1 : 1));
   const aprobadas = entradas.filter((entrada) => entrada.estado === 'aprobado');
 
+  const nombreDelTipo = (id: string | null) => tipos.find((entrada) => entrada.id === id)?.valor ?? null;
+
   function abrir(entrada: CatalogoEntrada, estado: 'aprobado' | 'descartado', fusionar: boolean) {
-    setAccion({ id: entrada.id, valor: entrada.valor, estado, fusionar });
+    setAccion({ clase: 'resolver', id: entrada.id, valor: entrada.valor, estado, fusionar });
     setMotivo('');
     setDestino('');
+    setAviso(null);
+  }
+
+  function abrirTipo(entrada: CatalogoEntrada) {
+    setAccion({ clase: 'tipo', id: entrada.id, valor: entrada.valor });
+    setMotivo('');
+    setTipoElegido(entrada.perteneceA ?? '');
     setAviso(null);
   }
 
   async function confirmar() {
     if (!accion) return;
     if (!motivo.trim()) { setAviso('Ingresa un motivo.'); return; }
-    if (accion.fusionar && !destino) { setAviso('Elige con cuál fusionar.'); return; }
+    if (accion.clase === 'resolver' && accion.fusionar && !destino) {
+      setAviso('Elige con cuál fusionar.'); return;
+    }
+    const fallo = accion.clase === 'tipo' ? 'No se pudo asignar el tipo.' : 'No se pudo resolver la entrada.';
 
     try {
       const response = await fetch(CATALOGO_API_PATH, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: accion.id,
-          estado: accion.estado,
-          destino: accion.fusionar ? destino : null,
-          motivo: motivo.trim(),
-        }),
+        body: JSON.stringify(accion.clase === 'tipo'
+          ? { id: accion.id, perteneceA: tipoElegido || null, motivo: motivo.trim() }
+          : {
+            id: accion.id,
+            estado: accion.estado,
+            destino: accion.fusionar ? destino : null,
+            motivo: motivo.trim(),
+          }),
       });
-      if (!response.ok) { setAviso('No se pudo resolver la entrada.'); return; }
+      if (!response.ok) { setAviso(fallo); return; }
       setAccion(null);
       setRecarga((previo) => previo + 1);
     } catch {
-      setAviso('No se pudo resolver la entrada.');
+      setAviso(fallo);
     }
   }
 
@@ -104,7 +138,16 @@ export default function CatalogosPanel() {
               <p className="font-semibold [overflow-wrap:anywhere]">{entrada.valor}</p>
               <p className="text-[12px] text-[var(--text-2)]">
                 {entrada.estado === 'pendiente' ? 'Pendiente' : 'Aprobado'} · {entrada.creadoPor}
+                {catalogo === 'producto_merma'
+                  && ` · ${nombreDelTipo(entrada.perteneceA) ?? 'sin tipo, se ofrece en todos'}`}
               </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {catalogo === 'producto_merma' && entrada.estado === 'aprobado' && (
+                <button type="button" className={secondaryButton} onClick={() => abrirTipo(entrada)}>
+                  {`Asignar tipo a ${entrada.valor}`}
+                </button>
+              )}
             </div>
             {entrada.estado === 'pendiente' && (
               <div className="flex flex-wrap gap-2">
@@ -125,7 +168,23 @@ export default function CatalogosPanel() {
 
       {accion && (
         <div className="border-t border-[var(--border-2)] px-4 py-4 sm:px-5">
-          {accion.fusionar && (
+          {accion.clase === 'tipo' && (
+            <>
+              <label htmlFor="catalogo-tipo" className="mb-1 block text-[13px] font-semibold">Tipo de merma</label>
+              <select
+                id="catalogo-tipo"
+                className={controlClass}
+                value={tipoElegido}
+                onChange={(event) => setTipoElegido(event.target.value)}
+              >
+                <option value="">Sin tipo: se ofrece en todos</option>
+                {tipos.map((entrada) => (
+                  <option key={entrada.id} value={entrada.id}>{entrada.valor}</option>
+                ))}
+              </select>
+            </>
+          )}
+          {accion.clase === 'resolver' && accion.fusionar && (
             <>
               <label htmlFor="catalogo-destino" className="mb-1 block text-[13px] font-semibold">Fusionar con</label>
               <select

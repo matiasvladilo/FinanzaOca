@@ -291,6 +291,7 @@ test('reaches the catalog table and its two actions', async () => {
     ['/catalogos?select=*&catalogo=eq.proveedor', 'GET', 'gestion_locales_catalogos'],
     ['/catalogos/crear', 'POST', 'rpc/gestion_locales_catalogo_crear'],
     ['/catalogos/resolver', 'POST', 'rpc/gestion_locales_catalogo_resolver'],
+    ['/catalogos/tipo', 'POST', 'rpc/gestion_locales_catalogo_asignar_tipo'],
   ]) {
     let pedido;
     const response = await forwardInvoiceRequest(

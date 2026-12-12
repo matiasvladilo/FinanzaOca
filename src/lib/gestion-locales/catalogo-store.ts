@@ -17,6 +17,10 @@ export async function openCatalogoStore(session: string | undefined) {
     create(catalogo: CatalogoNombre, valor: string) {
       return call('/crear', null, { p_catalogo: catalogo, p_valor: valor });
     },
+    /** Solo para producto_merma. `tipo` nulo limpia la pertenencia. */
+    async assignType({ id, tipo, motivo }: { id: string; tipo: string | null; motivo: string }) {
+      await call('/tipo', null, { p_id: id, p_tipo: tipo, p_motivo: motivo });
+    },
     async resolve({ id, estado, destino, motivo }: {
       id: string; estado: 'aprobado' | 'descartado'; destino: string | null; motivo: string;
     }) {
