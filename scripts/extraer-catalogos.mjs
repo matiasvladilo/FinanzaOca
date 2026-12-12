@@ -34,11 +34,31 @@ export function agruparValores(filas, campo) {
     .sort((a, b) => b.apariciones - a.apariciones || a.valor.localeCompare(b.valor));
 }
 
-const CAMPOS = [
-  ['proveedor', 'proveedor'],
-  ['tipo_merma', 'tipo'],
-  ['producto_merma', 'producto'],
-];
+/**
+ * Una merma corporativa no anota un producto: en la columna de producto va
+ * la persona a la que se le entregó. Medido sobre el histórico, son 535 de
+ * las 2.505 filas y traen 26 valores distintos, casi todos nombres. Sin esta
+ * separación, los nombres de las personas terminarían en el catálogo de
+ * productos.
+ */
+export function esCorporativa(fila) {
+  const tipo = String(fila?.tipo ?? '')
+    .normalize('NFD').replace(/\p{Diacritic}/gu, '')
+    .replace(/\s+/gu, ' ').trim().toLowerCase();
+  return tipo.startsWith('corporativ');
+}
+
+/** Los cuatro catálogos en una pasada, cada uno sobre las filas que le tocan. */
+export function extraerCatalogos(filas) {
+  const corporativas = filas.filter(esCorporativa);
+  const resto = filas.filter((fila) => !esCorporativa(fila));
+  return {
+    proveedor: agruparValores(filas, 'proveedor'),
+    tipo_merma: agruparValores(filas, 'tipo'),
+    producto_merma: agruparValores(resto, 'producto'),
+    persona_retiro: agruparValores(corporativas, 'producto'),
+  };
+}
 
 function main() {
   const [entrada, salida] = process.argv.slice(2);
@@ -48,9 +68,7 @@ function main() {
     return;
   }
   const filas = JSON.parse(readFileSync(entrada, 'utf8'));
-  const resultado = Object.fromEntries(
-    CAMPOS.map(([catalogo, campo]) => [catalogo, agruparValores(filas, campo)]),
-  );
+  const resultado = extraerCatalogos(filas);
   writeFileSync(salida, JSON.stringify(resultado, null, 2));
   for (const [catalogo, grupos] of Object.entries(resultado)) {
     const conVariantes = grupos.filter((grupo) => grupo.variantes.length > 1).length;
