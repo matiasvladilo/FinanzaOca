@@ -149,3 +149,58 @@ test('una sesión sin claims del módulo no ve ninguna entrada', async () => {
   const sinClaims = await asRole(null, (tx) => tx.query('SELECT id FROM public.gestion_locales_catalogos'));
   expect(sinClaims.rows).toHaveLength(0);
 });
+
+function asignarTipo(claims: Claims, id: string, tipo: string | null, motivo: string) {
+  return asRole(claims, (tx) => tx.query(
+    'SELECT public.gestion_locales_catalogo_asignar_tipo($1, $2, $3)', [id, tipo, motivo]));
+}
+
+function perteneceA(id: string) {
+  return asRole(admin, (tx) => tx.query<{ pertenece_a: string | null }>(
+    'SELECT pertenece_a FROM public.gestion_locales_catalogos WHERE id = $1', [id]),
+  'migration_owner').then((r) => r.rows[0].pertenece_a);
+}
+
+test('un producto solo pertenece a un tipo de merma aprobado', async () => {
+  const tipo = (await crear(admin, 'tipo_merma', 'Vencido PT')).rows[0].id;
+  const proveedor = (await crear(admin, 'proveedor', 'Proveedor PT')).rows[0].id;
+  const producto = (await crear(admin, 'producto_merma', 'Pan PT')).rows[0].id;
+
+  // Pendiente todavía: colgar de un tipo sin aprobar lo dejaría fuera de lista.
+  await expect(asignarTipo(admin, producto, tipo, 'x')).rejects.toThrow();
+  await resolver(admin, tipo, 'aprobado', null, 'ok');
+  await expect(asignarTipo(admin, producto, tipo, 'x')).resolves.toBeDefined();
+
+  // Ni de un proveedor, ni asignado por quien no es administrador.
+  await expect(asignarTipo(admin, producto, proveedor, 'x')).rejects.toThrow();
+  await expect(asignarTipo(bilbao, producto, tipo, 'x')).rejects.toThrow();
+  await expect(asignarTipo(admin, proveedor, tipo, 'x')).rejects.toThrow();
+});
+
+test('fusionar un tipo arrastra sus productos al destino', async () => {
+  const fruta = (await crear(admin, 'tipo_merma', 'Fruta PT2')).rows[0].id;
+  const mixto = (await crear(admin, 'tipo_merma', 'Verdura/Fruta PT2')).rows[0].id;
+  const pera = (await crear(admin, 'producto_merma', 'Pera PT2')).rows[0].id;
+  await resolver(admin, fruta, 'aprobado', null, 'ok');
+  await resolver(admin, mixto, 'aprobado', null, 'ok');
+  await asignarTipo(admin, pera, fruta, 'es fruta');
+
+  await resolver(admin, fruta, 'descartado', mixto, 'se unifica con verdura');
+
+  // Sin esto la pera quedaría colgando de un tipo descartado y no aparecería
+  // al elegir ningún tipo.
+  expect(await perteneceA(pera)).toBe(mixto);
+});
+
+test('no se descarta un tipo con productos si no hay destino que los reciba', async () => {
+  const tipo = (await crear(admin, 'tipo_merma', 'Suelto PT3')).rows[0].id;
+  const producto = (await crear(admin, 'producto_merma', 'Algo PT3')).rows[0].id;
+  await resolver(admin, tipo, 'aprobado', null, 'ok');
+  await asignarTipo(admin, producto, tipo, 'va acá');
+
+  await expect(resolver(admin, tipo, 'descartado', null, 'ya no va')).rejects.toThrow();
+
+  // Liberado el producto, el tipo sí se puede descartar.
+  await asignarTipo(admin, producto, null, 'sin tipo');
+  await expect(resolver(admin, tipo, 'descartado', null, 'ya no va')).resolves.toBeDefined();
+});

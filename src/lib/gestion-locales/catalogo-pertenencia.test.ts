@@ -45,3 +45,24 @@ describe('productosDelTipo', () => {
       .toEqual(['Naranja', 'Otros']);
   });
 });
+
+describe('productosDelTipo con tipos ya fusionados', () => {
+  const conFusion = [
+    tipo('vf', 'Verdura/Fruta'),
+    { ...tipo('v', 'Verdura', 'descartado'), fusionadoEn: 'vf' } as CatalogoEntrada,
+    { ...tipo('x', 'Obsoleto', 'descartado'), fusionadoEn: null } as CatalogoEntrada,
+  ];
+  const conFusionProductos = [producto('1', 'Tomate', 'vf'), producto('2', 'Otros', null)];
+
+  test('un tipo fusionado ofrece los productos de su destino', () => {
+    // Si alguien escribe el nombre viejo a mano, tiene que ver lo mismo que
+    // con el nombre nuevo, no una lista casi vacía.
+    expect(productosDelTipo(conFusionProductos, conFusion, 'Verdura').map((e) => e.valor))
+      .toEqual(['Tomate', 'Otros']);
+  });
+
+  test('un tipo descartado sin destino no esconde nada', () => {
+    expect(productosDelTipo(conFusionProductos, conFusion, 'Obsoleto').map((e) => e.valor))
+      .toEqual(['Tomate', 'Otros']);
+  });
+});
