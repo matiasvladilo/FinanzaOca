@@ -195,7 +195,11 @@ Los canónicos de `Castellana` y `Huevos Cordillera` se eligieron por volumen de
 
   **Duplicados evitados.** Antes de cargar aparecieron cinco pares que son el mismo valor escrito distinto y que la clave del catálogo no colapsa porque no normaliza tildes ni plurales: `Produccion`/`Producción`, `platano`/`Plátano`, `PAPAS`/`papa`, `empanada`/`Empanadas` y `Sopaipillas`/`sopaipilla`. Cargarlos por separado habría repetido en merma el problema que se acababa de limpiar en proveedores.
 
-- [ ] **C4 bis. Lo que quedó fuera de la carga inicial.** Exportar las pestañas `MERMA`, clasificar tipos y separar las filas corporativas de las demás. En las corporativas, el campo de producto contiene a la persona que retiró. El extractor actual no genera `persona_retiro`, por lo que se debe añadir esa separación o preparar su lote por separado. Finanzas y responsables de locales revisan tipos, productos y personas. Sembrar en staging y probar Merma normal y retiro corporativo.
+- [ ] **C4 bis. Lo que quedó fuera de la carga inicial de merma.** Tres cosas, todas deliberadas y ninguna bloqueante, porque el campo acepta texto libre y lo nuevo entra como pendiente.
+  - **Los 134 productos de menos de cinco apariciones**, que son el 11,4 % de las filas. Revisar la cola cuando haya un par de meses de uso real: lo que se repita en el formulario nuevo merece entrar, lo que no, no.
+  - **Los nueve tipos de una sola aparición** que son productos o notas en la columna del tipo. Si alguno vuelve a aparecer, es señal de que falta un tipo real, no de que haya que crearlo tal cual.
+  - **Los 10 valores corporativos que no son personas.** Vale decidir si `Otros` merece una entrada propia para los retiros sin dueño identificado, o si conviene exigir siempre una persona.
+  - **Probar Merma con un perfil de local**, no solo con administrador, incluyendo un retiro corporativo de punta a punta. La carga se verificó con administrador.
 
 **Terminado cuando** los selectores funcionan con ambos roles y una comparación antes/después confirma que solo cambia la agrupación de proveedores. El total de gastos, las ventas, el margen y el tratamiento de traspasos y compras internas deben cuadrar al peso en la muestra. El lote queda listo para aplicarse al destino aprobado durante el despliegue.
 
