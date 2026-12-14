@@ -19,10 +19,9 @@ function CashInput({ label, error, ...props }: InputHTMLAttributes<HTMLInputElem
   );
 }
 
-export default function CierreCajaInputs({ today, date, responsible, values, onChange, errors, branchField }: {
+export default function CierreCajaInputs({ today, date, values, onChange, errors, branchField }: {
   today: string;
   date: string;
-  responsible: string;
   values: PaymentValues;
   onChange: (values: PaymentValues) => void;
   errors?: FieldErrors;
@@ -30,12 +29,10 @@ export default function CierreCajaInputs({ today, date, responsible, values, onC
 }) {
   return (
     <>
-      <div className={`grid gap-3 sm:grid-cols-2 ${branchField ? 'lg:grid-cols-3' : ''}`}>
+      <div className={`grid gap-3 ${branchField ? 'sm:grid-cols-2' : ''}`}>
         {branchField}
         <CashInput name="fecha" label="Fecha del cierre" type="date" required defaultValue={date}
           min={CASH_FIRST_DATE} max={today} error={errors?.fecha} />
-        <CashInput name="responsable" label="Responsable" type="text" required defaultValue={responsible}
-          error={errors?.responsable} />
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         {cashPayments.map(({ name, label }) => (

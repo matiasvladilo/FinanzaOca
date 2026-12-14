@@ -42,7 +42,7 @@ function mockApi(
 }
 
 function localWorkspace() {
-  render(<CierreCajaWorkspace scope={{ role: 'local', branch: 'bilbao' }} username="usuario-local" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'local', branch: 'bilbao' }} today={today} />);
 }
 
 test('registra el total de los medios de pago e identifica al responsable y al usuario que registró el cierre', async () => {
@@ -60,10 +60,8 @@ test('registra el total de los medios de pago e identifica al responsable y al u
   expect(await screen.findByText('Aún no hay cierres de caja registrados.')).toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: /sucursal/i })).not.toBeInTheDocument();
   expect(screen.getByLabelText('Fecha del cierre')).toHaveValue(today);
-  const responsible = screen.getByLabelText('Responsable');
-  expect(responsible).toHaveValue('usuario-local');
-  await user.clear(responsible);
-  await user.type(responsible, record.responsable);
+  // El formulario ya no pide el responsable: lo pone el servidor desde la sesión.
+  expect(screen.queryByLabelText('Responsable')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Efectivo final (CLP)'), { target: { value: '20000' } });
   fireEvent.change(screen.getByLabelText('Tarjetas (CLP)'), { target: { value: '13000' } });
   fireEvent.change(screen.getByLabelText('Transferencias (CLP)'), { target: { value: '9000' } });
@@ -78,7 +76,7 @@ test('registra el total de los medios de pago e identifica al responsable y al u
   expect(within(history).getAllByText('$42.000')[0]).toBeInTheDocument();
   const post = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
   expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-    requestId: expect.any(String), fecha: today, responsable: record.responsable,
+    requestId: expect.any(String), fecha: today,
     efectivo: 20000, tarjetas: 13000, transferencias: 9000,
   });
   expect(fetchMock.mock.calls.filter(([, options]) => options?.method !== 'POST').map(([url]) => url))
@@ -125,7 +123,7 @@ test('permite al administrador acotar el historial, paginar y volver a todos los
     cierres: [record], hayMas: !url.includes('pagina=2'),
   }));
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
 
   expect(screen.getByRole('combobox', { name: 'Sucursal' })).toHaveValue('');
   await user.selectOptions(screen.getByRole('combobox', { name: 'Filtrar por sucursal' }), 'bilbao');
@@ -146,7 +144,7 @@ test('informa un cierre duplicado y conserva los datos ingresados', async () => 
   }, { status: 409 }));
   mockApi(undefined, post);
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
 
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sucursal' }), 'bilbao');
   fireEvent.change(screen.getByLabelText('Efectivo final (CLP)'), { target: { value: '14000' } });
@@ -205,12 +203,14 @@ test('el local solicita corregir un cierre y ve la solicitud pendiente', async (
 test('el administrador corrige el cierre con todos los campos y actualiza la vista del total', async () => {
   const fetchMock = mockApi(async () => Response.json({ cierres: [{ ...record, solicitud: 'correccion' }] }));
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
   const detail = await openCashDetail(user);
   expect(within(detail).getByRole('button', { name: 'Rechazar solicitud' })).toBeInTheDocument();
   expect(within(detail).queryByRole('button', { name: 'Anular cierre' })).not.toBeInTheDocument();
   await user.click(within(detail).getByRole('button', { name: 'Corregir cierre' }));
-  expect(within(detail).getByLabelText('Responsable')).toHaveValue(record.responsable);
+  // Corregir usa el mismo formulario: tampoco pide el responsable, que el
+  // servidor conserva tal como quedó registrado.
+  expect(within(detail).queryByLabelText('Responsable')).not.toBeInTheDocument();
   fireEvent.change(within(detail).getByLabelText('Efectivo final (CLP)'), { target: { value: '0' } });
   fireEvent.change(within(detail).getByLabelText('Fecha del cierre'), { target: { value: '2026-11-26' } });
   await user.type(within(detail).getByLabelText('Motivo'), 'Corrección de la cuadratura');
@@ -220,7 +220,7 @@ test('el administrador corrige el cierre con todos los campos y actualiza la vis
   const patch = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
   expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
     id: record.id, sucursal: 'bilbao', revision: 1, accion: 'corregir', motivo: 'Corrección de la cuadratura',
-    responsable: record.responsable, fecha: '2026-11-26', efectivo: 0, tarjetas: 13000, transferencias: 9000,
+    fecha: '2026-11-26', efectivo: 0, tarjetas: 13000, transferencias: 9000,
   });
 });
 
@@ -231,7 +231,7 @@ test.each([
 ] as const)('permite al administrador resolver el estado %j', async (state, label, submit, action, message) => {
   const request = mockApi(async () => Response.json({ cierres: [{ ...record, ...state, revision: 2 }] }));
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
   const detail = await openCashDetail(user);
   await user.click(within(detail).getByRole('button', { name: label }));
   await user.type(within(detail).getByLabelText('Motivo'), 'Validado con el local');
@@ -249,7 +249,7 @@ test('permite refrescar el historial cuando la revisión del cierre cambió', as
     code: 'stale', message: 'El cierre cambió. Actualiza el listado.',
   }, { status: 409 }));
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
   const detail = await openCashDetail(user);
   await user.click(within(detail).getByRole('button', { name: 'Anular cierre' }));
   await user.type(within(detail).getByLabelText('Motivo'), 'Ingreso erróneo');
@@ -275,7 +275,7 @@ test('el admin abre la bandeja por revisar, que descarta los filtros y vuelve a 
     cierres: url.includes('porRevisar=1') ? [pedido] : [record], hayMas: !url.includes('porRevisar=1'),
   }));
   const user = userEvent.setup();
-  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} today={today} />);
 
   await user.selectOptions(screen.getByRole('combobox', { name: 'Filtrar por sucursal' }), 'bilbao');
   await user.click(await screen.findByRole('button', { name: 'Siguiente' }));

@@ -37,7 +37,7 @@ export default async function CierreCajaPage() {
         <div className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-6 sm:py-5">
           {actor ? (
             <CierreCajaWorkspace scope={actor.role === 'local' ? { role: 'local', branch: actor.branch } : { role: 'admin' }}
-              username={actor.username} today={hoyISOChile()} />
+              today={hoyISOChile()} />
           ) : (
             <p className={`${panelClass} flex items-start gap-2.5 px-4 py-4 text-sm text-[var(--risk-text)]`}>
               <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

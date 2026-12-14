@@ -82,7 +82,7 @@ function ActionForm({ action, cash, scope, today, cancel, reload, onChanged }: {
       <h4 ref={heading} tabIndex={-1} className="text-[13px] font-bold">{cashActions[action].label}</h4>
       <fieldset disabled={busy || stale} className="min-w-0 space-y-3">
         {correcting && (
-          <CierreCajaInputs today={today} date={cash.fecha} responsible={cash.responsable}
+          <CierreCajaInputs today={today} date={cash.fecha}
             values={payments} onChange={setPayments} errors={failure?.errors} />
         )}
         <div>

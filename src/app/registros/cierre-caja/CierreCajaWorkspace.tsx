@@ -6,9 +6,8 @@ import type { InvoiceScope } from '../facturas/invoice-ui';
 import CierreCajaForm from './CierreCajaForm';
 import CierreCajaHistory from './CierreCajaHistory';
 
-export default function CierreCajaWorkspace({ scope, username, today }: {
+export default function CierreCajaWorkspace({ scope, today }: {
   scope: InvoiceScope;
-  username: string;
   today: string;
 }) {
   const [query, setQuery] = useState({ branch: '', month: '', page: 1, pending: false });
@@ -26,7 +25,7 @@ export default function CierreCajaWorkspace({ scope, username, today }: {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <CierreCajaForm scope={scope} username={username} today={today} onSaved={refreshHistory} />
+      <CierreCajaForm scope={scope} today={today} onSaved={refreshHistory} />
       <CierreCajaHistory scope={scope} today={today} query={query} setQuery={setQuery} />
     </div>
   );

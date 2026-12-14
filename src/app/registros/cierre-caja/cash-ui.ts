@@ -1,5 +1,5 @@
 import {
-  CASH_FIRST_DATE, CASH_RESPONSIBLE_MAX, type CashAction, type CashFields, type CashRecord,
+  CASH_FIRST_DATE, type CashAction, type CashInput, type CashRecord,
 } from '@/lib/gestion-locales/cash-contract';
 import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
 import type { FieldErrors } from '../facturas/InvoiceFields';
@@ -52,9 +52,8 @@ export function cashTotal(values: PaymentValues) {
   return cashAmount(values.efectivo) + cashAmount(values.tarjetas) + cashAmount(values.transferencias);
 }
 
-export function readCashFields(form: FormData, today: string): { fields: CashFields; errors: FieldErrors } {
+export function readCashFields(form: FormData, today: string): { fields: CashInput; errors: FieldErrors } {
   const fecha = String(form.get('fecha') ?? '');
-  const responsable = String(form.get('responsable') ?? '').trim();
   const efectivo = cashAmount(String(form.get('efectivo') ?? ''));
   const tarjetas = cashAmount(String(form.get('tarjetas') ?? ''));
   const transferencias = cashAmount(String(form.get('transferencias') ?? ''));
@@ -63,15 +62,11 @@ export function readCashFields(form: FormData, today: string): { fields: CashFie
   const errors: FieldErrors = {};
   if (!isCalendarDate(fecha)) errors.fecha = 'Ingresa una fecha válida.';
   else if (fecha < CASH_FIRST_DATE || fecha > today) errors.fecha = 'Ingresa una fecha entre el 01/01/2020 y hoy.';
-  if (!responsable) errors.responsable = 'Ingresa el nombre de la persona responsable.';
-  else if ([...responsable].length > CASH_RESPONSIBLE_MAX) {
-    errors.responsable = `El nombre debe tener hasta ${CASH_RESPONSIBLE_MAX} caracteres.`;
-  }
   for (const { name } of cashPayments) {
     if (Number.isNaN(amounts[name])) errors[name] = 'Ingresa un monto entero en pesos, mayor o igual a cero.';
   }
   if (!Number.isNaN(total) && !Number.isSafeInteger(total)) {
     errors.transferencias = 'Reduce los montos. La suma de los medios de pago excede el máximo permitido.';
   }
-  return { fields: { fecha, responsable, ...amounts }, errors };
+  return { fields: { fecha, ...amounts }, errors };
 }

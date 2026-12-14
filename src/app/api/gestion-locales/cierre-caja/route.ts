@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth-api';
 import { hoyISOChile } from '@/lib/date-utils';
 import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
 import {
-  CASH_ACTIONS, CASH_FIRST_DATE, CASH_PAGE_SIZE, CASH_REASON_MAX, CASH_RESPONSIBLE_MAX, type CashFields,
+  CASH_ACTIONS, CASH_FIRST_DATE, CASH_PAGE_SIZE, CASH_REASON_MAX, type CashFields, type CashInput,
 } from '@/lib/gestion-locales/cash-contract';
 import { openCashStore } from '@/lib/gestion-locales/cash-store';
 import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
@@ -43,13 +43,9 @@ function isPesoAmount(value: unknown): value is number {
 
 function validateFields(body: Record<string, unknown>) {
   const { fecha, efectivo, tarjetas, transferencias } = body;
-  const responsable = typeof body.responsable === 'string' ? body.responsable.trim() : '';
   const errors: Record<string, string> = {};
   const validDate = isCalendarDate(fecha) && fecha >= CASH_FIRST_DATE && fecha <= hoyISOChile();
   if (!validDate) errors.fecha = 'Ingresa una fecha desde 2020 hasta hoy.';
-  if (!responsable || [...responsable].length > CASH_RESPONSIBLE_MAX) {
-    errors.responsable = `Ingresa un responsable de hasta ${CASH_RESPONSIBLE_MAX} caracteres.`;
-  }
   const amounts = { efectivo, tarjetas, transferencias };
   for (const [field, value] of Object.entries(amounts)) {
     if (!isPesoAmount(value)) errors[field] = 'Ingresa un importe entero de cero pesos o más.';
@@ -61,7 +57,7 @@ function validateFields(body: Record<string, unknown>) {
   if (!Number.isSafeInteger(efectivo + tarjetas + transferencias)) {
     return { ok: false, error: { message: 'El total supera el monto permitido.' } } as const;
   }
-  return { ok: true, fields: { fecha, responsable, efectivo, tarjetas, transferencias } } as const;
+  return { ok: true, fields: { fecha, efectivo, tarjetas, transferencias } } as const;
 }
 
 export async function GET(req: NextRequest) {
@@ -112,7 +108,12 @@ export async function POST(req: NextRequest) {
   if (!validated.ok) return reply(validated.error, 400);
   try {
     const store = await openCashStore(req.cookies.get(SESSION_COOKIE)?.value);
-    const id = await store.insert({ ...validated.fields, sucursal: scope.branch, requestId });
+    // El formulario dejó de pedirlo: siempre lo escribe la misma persona. Se
+    // toma de la sesión y no del cuerpo, para que nadie atribuya un cierre a
+    // otra persona enviando el campo a mano.
+    const id = await store.insert({
+      ...validated.fields, responsable: actor.username, sucursal: scope.branch, requestId,
+    });
     return reply({ id }, 201);
   } catch (error) {
     return storeFailure(error);
@@ -142,15 +143,24 @@ export async function PATCH(req: NextRequest) {
     const message = `Ingresa un motivo de hasta ${CASH_REASON_MAX} caracteres.`;
     return reply({ message, errors: { motivo: message } }, 400);
   }
-  let cambios: CashFields | null = null;
+  let input: CashInput | null = null;
   if (accion === 'corregir') {
     const validated = validateFields(body);
     if (!validated.ok) return reply(validated.error, 400);
-    cambios = validated.fields;
+    input = validated.fields;
   }
 
   try {
     const store = await openCashStore(req.cookies.get(SESSION_COOKIE)?.value);
+    let cambios: CashFields | null = null;
+    if (input) {
+      // Una corrección cambia montos y fecha, no a quién se atribuye el cierre.
+      // Corregir es acción de administración, así que poner su usuario borraría
+      // el responsable del local que lo registró: se relee y se reenvía igual.
+      const current = await store.find(id, scope.branch);
+      if (!current) return reply({ message: 'No se encontró el cierre.' }, 404);
+      cambios = { ...input, responsable: current.responsable };
+    }
     await store.applyAction({ id, sucursal: scope.branch, revision, accion, motivo, cambios });
     return reply({ ok: true });
   } catch (error) {

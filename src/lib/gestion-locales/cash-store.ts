@@ -39,6 +39,15 @@ export async function openCashStore(session: string | undefined) {
       }
       return readRows<CashRecord>('', query);
     },
+    // Relee un cierre para los datos que el navegador ya no envía. Pasa por el
+    // relé con la sesión del usuario, así que las políticas de Supabase siguen
+    // acotando lo que puede ver cada perfil.
+    async find(id: string, sucursal: RecordsBranch | null) {
+      const query = new URLSearchParams({ select: columns, id: 'eq.' + id, limit: '1' });
+      if (sucursal) query.set('branch', 'eq.' + sucursal);
+      const [row] = await readRows<CashRecord>('', query);
+      return row ?? null;
+    },
     async insert(draft: CashDraft) {
       const id = await call('/crear', null, {
         p_request_id: draft.requestId, p_sucursal: draft.sucursal, p_fecha: draft.fecha,

@@ -14,13 +14,15 @@ export type CashAction = (typeof CASH_ACTIONS)[number];
 export type CashEstado = 'registrada' | 'anulada';
 export type CashSolicitud = 'correccion' | 'anulacion';
 
-export type CashFields = {
+/** Lo que llega del navegador. El responsable no viaja: lo pone el servidor. */
+export type CashInput = {
   fecha: string;
-  responsable: string;
   efectivo: number;
   tarjetas: number;
   transferencias: number;
 };
+
+export type CashFields = CashInput & { responsable: string };
 
 export type CashRecord = CashFields & {
   id: string;

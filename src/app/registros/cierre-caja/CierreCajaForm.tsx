@@ -1,6 +1,6 @@
 import { AlertCircle, CheckCircle2, ClipboardList, LoaderCircle, Store } from 'lucide-react';
 import React, { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CASH_API_PATH, type CashDraft } from '@/lib/gestion-locales/cash-contract';
+import { CASH_API_PATH, type CashInput } from '@/lib/gestion-locales/cash-contract';
 import { RECORDS_BRANCHES, type RecordsBranch } from '@/lib/gestion-locales/invoice-contract';
 import { Field, type FieldErrors } from '../facturas/InvoiceFields';
 import { branchLabel, errorClass, panelClass, primaryButton, type InvoiceScope } from '../facturas/invoice-ui';
@@ -9,9 +9,8 @@ import { readCashFields } from './cash-ui';
 
 const initialPayments = { efectivo: '0', tarjetas: '0', transferencias: '0' };
 
-export default function CierreCajaForm({ scope, username, today, onSaved }: {
+export default function CierreCajaForm({ scope, today, onSaved }: {
   scope: InvoiceScope;
-  username: string;
   today: string;
   onSaved: (branch: RecordsBranch, date: string) => void;
 }) {
@@ -53,7 +52,7 @@ export default function CierreCajaForm({ scope, username, today, onSaved }: {
     try {
       const fingerprint = JSON.stringify(payload);
       if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
-      const draft: Omit<CashDraft, 'sucursal'> & { sucursal?: RecordsBranch } = { ...payload, requestId: request.current.id };
+      const draft: CashInput & { requestId: string; sucursal?: RecordsBranch } = { ...payload, requestId: request.current.id };
       const response = await fetch(CASH_API_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -92,7 +91,7 @@ export default function CierreCajaForm({ scope, username, today, onSaved }: {
       <form ref={form} noValidate onSubmit={save} className="space-y-4 p-4 sm:p-5"
         onChange={() => { setErrors(undefined); setFeedback(undefined); }}>
         <fieldset disabled={saving} className="min-w-0 space-y-4">
-          <CierreCajaInputs today={today} date={today} responsible={username} errors={errors}
+          <CierreCajaInputs today={today} date={today} errors={errors}
             values={values} onChange={setValues} branchField={scope.role === 'admin' ? (
               <Field name="sucursal" label="Sucursal" errors={errors} required>
                 <option value="">Elige una sucursal</option>

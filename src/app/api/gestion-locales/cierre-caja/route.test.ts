@@ -8,7 +8,7 @@ import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
 import { GET, PATCH, POST } from './route';
 
 vi.mock('server-only', () => ({}));
-const operations = vi.hoisted(() => ({ list: vi.fn(), insert: vi.fn(), applyAction: vi.fn() }));
+const operations = vi.hoisted(() => ({ list: vi.fn(), insert: vi.fn(), applyAction: vi.fn(), find: vi.fn() }));
 vi.mock('@/lib/gestion-locales/cash-store', () => ({ openCashStore: vi.fn(() => operations) }));
 
 const admin: SessionUser = { role: 'admin', username: 'admin-prueba' };
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   operations.list.mockResolvedValue([]);
   operations.insert.mockResolvedValue('cierre-prueba');
+  operations.find.mockResolvedValue({ responsable: 'Encargada original' });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -65,13 +66,13 @@ test('toma datos validados y descarta total, mes y actor del cliente', async () 
   const response = await POST(await request(bilbao, '', { ...draft, totalVentas: 123, mes: 1, creadoPor: 'otro' }));
   expect(response.status).toBe(201);
   expect(await response.json()).toEqual({ id: 'cierre-prueba' });
-  expect(operations.insert).toHaveBeenCalledWith({ ...draft, sucursal: 'bilbao', responsable: 'Responsable de prueba' });
+  expect(operations.insert).toHaveBeenCalledWith({ ...draft, sucursal: 'bilbao', responsable: 'local-prueba' });
 });
 
 test('admite un día en cero y rechaza valores negativos, decimales o fechas inválidas', async () => {
   for (const fields of [
     { efectivo: '-1' }, { tarjetas: -1 }, { transferencias: 1.12 }, { fecha: '2026-02-30' }, { fecha: '2099-01-01' },
-    { efectivo: Number.MAX_SAFE_INTEGER }, { responsable: '   ' },
+    { efectivo: Number.MAX_SAFE_INTEGER },
   ]) {
     expect((await POST(await request(bilbao, '', { ...draft, ...fields }))).status).toBe(400);
   }
@@ -95,7 +96,7 @@ test('protege acciones y valida la corrección sobre la sucursal autorizada', as
     id, sucursal: 'bilbao', revision: 1, accion: 'solicitar_correccion', motivo: 'Comprobar datos', cambios: null,
   });
   const { fecha, efectivo, tarjetas, transferencias } = draft;
-  const changes = { fecha, efectivo, tarjetas, transferencias, responsable: 'Responsable de prueba' };
+  const changes = { fecha, efectivo, tarjetas, transferencias, responsable: 'Encargada original' };
   const adminResult = await PATCH(await request(admin, '', { ...draft, ...action, accion: 'corregir' }, 'PATCH'));
   expect(adminResult.status).toBe(200);
   expect(operations.applyAction).toHaveBeenLastCalledWith({
@@ -132,4 +133,28 @@ test('la bandeja por revisar pide las solicitudes pendientes de todas las sucurs
   expect(result.cierres).toHaveLength(50);
   expect(result.hayMas).toBe(true);
   expect(operations.list).toHaveBeenCalledWith(null, null, 2, true);
+});
+
+// El formulario dejó de pedir el responsable porque siempre lo escribe la misma
+// persona. El servidor lo pone desde la sesión y descarta lo que llegue en el
+// cuerpo, para que nadie pueda atribuir un cierre a otra persona.
+test('el responsable sale de la sesión y se ignora el del envío', async () => {
+  const response = await POST(await request(bilbao, '', { ...draft, responsable: 'Otra persona' }));
+  expect(response.status).toBe(201);
+  expect(operations.insert).toHaveBeenCalledWith(expect.objectContaining({ responsable: 'local-prueba' }));
+});
+
+// Corregir es una acción de administración. Tomar su usuario reescribiría el
+// responsable del local que registró el cierre, así que se relee y se conserva.
+test('al corregir se conserva el responsable ya registrado', async () => {
+  const id = '56166200-942b-4fd5-9f73-3312a7950111';
+  const body = { ...draft, id, revision: 4, accion: 'corregir', motivo: 'Ajuste', responsable: 'Intruso' };
+  expect((await PATCH(await request(admin, '', body, 'PATCH'))).status).toBe(200);
+  expect(operations.find).toHaveBeenCalledWith(id, null);
+  expect(operations.applyAction).toHaveBeenLastCalledWith(expect.objectContaining({
+    cambios: expect.objectContaining({ responsable: 'Encargada original' }),
+  }));
+
+  operations.find.mockResolvedValueOnce(null);
+  expect((await PATCH(await request(admin, '', body, 'PATCH'))).status).toBe(404);
 });
