@@ -293,3 +293,18 @@ test('el admin abre la bandeja por revisar, que descarta los filtros y vuelve a 
   await user.click(screen.getByRole('button', { name: 'Todos' }));
   await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(endpoint));
 });
+
+test('el monto escrito reemplaza el cero inicial en vez de quedar pegado detrás', async () => {
+  mockApi();
+  const user = userEvent.setup();
+  localWorkspace();
+
+  const efectivo = screen.getByLabelText('Efectivo final (CLP)');
+  expect(efectivo).toHaveValue(0);
+  await user.click(efectivo);
+  await user.keyboard('4735');
+
+  // Sin seleccionar al enfocar, el campo controlado quedaría en «04735».
+  expect(efectivo).toHaveValue(4735);
+  expect(await screen.findByText('$4.735')).toBeInTheDocument();
+});

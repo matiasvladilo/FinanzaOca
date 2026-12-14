@@ -41,7 +41,11 @@ export default function CierreCajaInputs({ today, date, responsible, values, onC
         {cashPayments.map(({ name, label }) => (
           <CashInput key={name} name={name} label={label + ' (CLP)'} type="number" min={0} step={1}
             max={Number.MAX_SAFE_INTEGER} required inputMode="numeric" error={errors?.[name]} value={values[name]}
-            onChange={(event) => onChange({ ...values, [name]: event.target.value })} />
+            onChange={(event) => onChange({ ...values, [name]: event.target.value })}
+            // Los campos parten en 0 para admitir un día sin ventas sin escribir
+            // nada. Al enfocarlos se selecciona el contenido: así el primer
+            // dígito reemplaza ese 0 en vez de quedar pegado como «04735».
+            onFocus={(event) => event.target.select()} />
         ))}
       </div>
     </>
