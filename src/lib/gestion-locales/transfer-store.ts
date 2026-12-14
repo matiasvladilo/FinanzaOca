@@ -1,10 +1,12 @@
 import 'server-only';
 
 import { INVOICE_EVENT_PAGE_SIZE, type RecordsBranch } from './invoice-contract';
+import type { InvoiceFilters } from './invoice-filters';
 import { openInvoiceStore } from './invoice-store';
 import { openRecordsRelay, RecordsStoreError } from './records-staging';
 import {
-  TRANSFER_PAGE_SIZE, type TransferAction, type TransferAdjustment, type TransferDraft, type TransferEvent, type TransferRecord, type TransferSnapshot,
+  TRANSFER_PAGE_SIZE, type TransferAction, type TransferAdjustment, type TransferDraft, type TransferEvent,
+  type TransferInvoiceSummary, type TransferRecord, type TransferSnapshot,
 } from './transfer-contract';
 
 const columns = [
@@ -16,6 +18,9 @@ type StoredSnapshot = Omit<TransferSnapshot, 'fechaImputacion' | 'facturaId'> & 
   fecha_imputacion: string; factura_id: string | null;
 };
 type StoredEvent = Omit<TransferEvent, 'anterior' | 'actual'> & { anterior: StoredSnapshot | null; actual: StoredSnapshot };
+type StoredInvoiceSummary = {
+  numero_factura: string | null; proveedor: string; fecha_emision: string; total_factura: number;
+};
 
 function readSnapshot(row: StoredSnapshot): TransferSnapshot {
   return {
@@ -33,11 +38,16 @@ function filterParticipant(query: URLSearchParams, branch: RecordsBranch | null)
 export async function openTransferStore(session: string | undefined) {
   const { call, readRows } = await openRecordsRelay(session, '/traspasos');
   return {
-    list(branch: RecordsBranch | null, page: number) {
+    list(branch: RecordsBranch | null, page: number, pendingIncoming = false) {
       const query = new URLSearchParams({
-        select: columns, order: 'fecha_imputacion.desc,created_at.desc,id.desc',
+        select: columns, order: pendingIncoming ? 'created_at.desc,id.desc' : 'fecha_imputacion.desc,created_at.desc,id.desc',
         limit: String(TRANSFER_PAGE_SIZE + 1), offset: String((page - 1) * TRANSFER_PAGE_SIZE),
       });
+      if (pendingIncoming) {
+        query.set('destino', 'eq.' + branch);
+        query.set('estado', 'eq.pendiente');
+        return readRows<TransferRecord>('', query);
+      }
       return readRows<TransferRecord>('', filterParticipant(query, branch));
     },
     async get(id: string, branch: RecordsBranch | null) {
@@ -45,9 +55,16 @@ export async function openTransferStore(session: string | undefined) {
       const [current] = await readRows<TransferRecord>('', filterParticipant(query, branch));
       return current ?? null;
     },
-    async invoiceOptions(branch: RecordsBranch, page: number) {
+    async invoiceOptions(branch: RecordsBranch, page: number, filters: InvoiceFilters | null) {
       const invoices = await openInvoiceStore(session);
-      return invoices.list(branch, page, false, true);
+      return invoices.list(branch, page, false, true, filters);
+    },
+    async linkedInvoice(transferId: string): Promise<TransferInvoiceSummary | null> {
+      const [invoice] = await readRows<StoredInvoiceSummary>('/factura', new URLSearchParams({ p_traspaso: transferId }));
+      return invoice ? {
+        numeroFactura: invoice.numero_factura, proveedor: invoice.proveedor,
+        fechaEmision: invoice.fecha_emision, totalFactura: invoice.total_factura,
+      } : null;
     },
     adjustments(month: string, branch: RecordsBranch | null) {
       const query = new URLSearchParams({ select: 'sucursal,recibidos,enviados', periodo: 'eq.' + month, order: 'sucursal.asc' });

@@ -10,7 +10,7 @@ vi.mock('server-only', () => ({}));
 
 const operations = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), insert: vi.fn(), applyAction: vi.fn(), events: vi.fn(), invoiceOptions: vi.fn(),
-  adjustments: vi.fn(),
+  adjustments: vi.fn(), linkedInvoice: vi.fn(),
 }));
 vi.mock('@/lib/gestion-locales/transfer-store', () => ({
   openTransferStore: vi.fn(() => operations),
@@ -57,7 +57,30 @@ test('protege el listado y las facturas elegibles con el alcance de la sesión',
   expect(operations.list).toHaveBeenCalledWith('bilbao', 2);
   expect((await GET(await request(bilbao, 'GET', '?facturasOrigen=la-reina'))).status).toBe(403);
   expect((await GET(await request(admin, 'GET', '?facturasOrigen=la-reina'))).status).toBe(200);
-  expect(operations.invoiceOptions).toHaveBeenCalledWith('la-reina', 1);
+  expect(operations.invoiceOptions).toHaveBeenCalledWith('la-reina', 1, null);
+});
+
+test('busca facturas elegibles del origen por folio y conserva los ceros iniciales', async () => {
+  expect((await GET(await request(bilbao, 'GET', '?facturasOrigen=bilbao&numero=0008&pagina=2'))).status).toBe(200);
+  expect(operations.invoiceOptions).toHaveBeenCalledWith('bilbao', 2, expect.objectContaining({ numero: '0008' }));
+  expect((await GET(await request(bilbao, 'GET', '?facturasOrigen=bilbao&numero=%2A'))).status).toBe(400);
+  expect(operations.invoiceOptions).toHaveBeenCalledTimes(1);
+});
+
+test('Por aceptar se limita a solicitudes para la sucursal de la sesión', async () => {
+  operations.list.mockResolvedValueOnce([transfer]);
+  const response = await GET(await request(reina, 'GET', '?porAceptar=1&pagina=2'));
+  expect(await response.json()).toEqual({ traspasos: [transfer] });
+  expect(operations.list).toHaveBeenCalledWith('la-reina', 2, true);
+  for (const [user, query, status] of [
+    [reina, '?porAceptar=1&sucursal=bilbao', 403],
+    [admin, '?porAceptar=1', 403],
+    [reina, '?porAceptar=0', 400],
+    [reina, '?porAceptar=1&ajustesMes=2026-11', 400],
+  ] as const) {
+    expect((await GET(await request(user, 'GET', query))).status).toBe(status);
+  }
+  expect(operations.list).toHaveBeenCalledTimes(1);
 });
 
 test('solo el origen registra el traspaso con un destino distinto y requisitos por tipo', async () => {
@@ -71,8 +94,9 @@ test('solo el origen registra el traspaso con un destino distinto y requisitos p
   expect(operations.insert).toHaveBeenCalledWith({ ...draft, facturaId: null });
 });
 
-test('la confirmación exige que quien actúa sea receptor o administrador', async () => {
+test('solo el receptor confirma, incluso ante una solicitud del administrador', async () => {
   expect((await PATCH(await request(bilbao, 'PATCH', '', action))).status).toBe(403);
+  expect((await PATCH(await request(admin, 'PATCH', '', action))).status).toBe(403);
   expect((await PATCH(await request(reina, 'PATCH', '', { ...action, autorizarPeriodo: true }))).status).toBe(403);
   expect(operations.applyAction).not.toHaveBeenCalled();
   expect((await PATCH(await request(reina, 'PATCH', '', action))).status).toBe(200);
@@ -87,6 +111,17 @@ test('un identificador ajeno no concede acceso al historial ni habilita mutacion
   operations.get.mockResolvedValue(null);
   expect((await PATCH(await request(reina, 'PATCH', '', action))).status).toBe(404);
   expect(operations.applyAction).not.toHaveBeenCalled();
+});
+
+test('consulta el resumen de factura por el traspaso y responde 404 cuando queda fuera de alcance', async () => {
+  const factura = { numeroFactura: '0008', proveedor: 'Proveedor de origen', fechaEmision: '2026-11-30', totalFactura: 500_000 };
+  operations.linkedInvoice.mockResolvedValueOnce(factura).mockResolvedValueOnce(null);
+  const query = '?facturaDe=' + id;
+  expect(await (await GET(await request(reina, 'GET', query))).json()).toEqual({ facturaVinculada: [factura] });
+  expect(operations.linkedInvoice).toHaveBeenCalledWith(id);
+  expect((await GET(await request(reina, 'GET', query))).status).toBe(404);
+  expect((await GET(await request(reina, 'GET', query + '&facturasOrigen=la-reina'))).status).toBe(400);
+  expect(operations.linkedInvoice).toHaveBeenCalledTimes(2);
 });
 
 test('resume ajustes por mes de imputación sin pérdida de precisión ni acceso ajeno', async () => {

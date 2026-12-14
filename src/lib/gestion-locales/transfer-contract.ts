@@ -1,4 +1,4 @@
-import type { RecordsBranch } from './invoice-contract';
+import type { InvoiceRecord, RecordsBranch } from './invoice-contract';
 
 export const TRANSFER_API_PATH = '/api/gestion-locales/traspasos';
 export const TRANSFER_ACTIONS = ['confirmar', 'observar', 'reactivar', 'cancelar'] as const;
@@ -46,3 +46,5 @@ export type TransferEvent = {
 };
 
 export type TransferAdjustment = { sucursal: RecordsBranch; recibidos: string; enviados: string; neto: string };
+
+export type TransferInvoiceSummary = Pick<InvoiceRecord, 'numeroFactura' | 'proveedor' | 'fechaEmision' | 'totalFactura'>;

@@ -1,7 +1,7 @@
 import { AlertCircle, LoaderCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import type { InvoiceRecord } from '@/lib/gestion-locales/invoice-contract';
-import { TRANSFER_API_PATH, type TransferEvent, type TransferRecord } from '@/lib/gestion-locales/transfer-contract';
+import { TRANSFER_API_PATH, type TransferEvent, type TransferInvoiceSummary, type TransferRecord } from '@/lib/gestion-locales/transfer-contract';
 import { errorClass, secondaryButton } from '../facturas/invoice-ui';
 
 export const currency = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' });
@@ -30,30 +30,33 @@ export function TransferStatus({ estado }: { estado: TransferRecord['estado'] })
   return <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles}`}>{label}</span>;
 }
 
-type ResourceRows = { traspasos: TransferRecord; facturas: InvoiceRecord; eventos: TransferEvent };
+type ResourceRows = { traspasos: TransferRecord; facturas: InvoiceRecord; eventos: TransferEvent; facturaVinculada: TransferInvoiceSummary };
 type Result<T> = { kind: 'error'; message: string } | { kind: 'ready'; rows: T[]; more: boolean };
 const loadErrors = {
   traspasos: 'No se pudieron cargar los traspasos.',
   facturas: 'No se pudieron cargar las facturas de origen.',
   eventos: 'No se pudo cargar la auditoría.',
+  facturaVinculada: 'No se pudo cargar la factura vinculada.',
 };
 
 export function useTransferPage<Resource extends keyof ResourceRows>(
-  resource: Resource, query: string, page: number, revision = 0,
+  resource: Resource, query: string | null, page: number, revision = 0,
 ) {
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ key: string; value: Result<ResourceRows[Resource]> }>();
-  const params = new URLSearchParams(query);
+  const params = new URLSearchParams(query ?? '');
   if (page > 1) params.set('pagina', String(page));
-  const endpoint = params.size ? `${TRANSFER_API_PATH}?${params}` : TRANSFER_API_PATH;
+  const endpoint = query === null ? null : params.size ? `${TRANSFER_API_PATH}?${params}` : TRANSFER_API_PATH;
   const key = `${endpoint}:${revision}:${retry}`;
 
   useEffect(() => {
+    if (endpoint === null) return;
+    const url = endpoint;
     const controller = new AbortController();
     const fallback = loadErrors[resource];
     async function load() {
       try {
-        const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
         const body = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
         if (!response.ok || !Array.isArray(body?.[resource])) {

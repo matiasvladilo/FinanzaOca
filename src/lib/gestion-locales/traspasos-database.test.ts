@@ -17,6 +17,7 @@ const createSql = `SELECT public.gestion_locales_traspaso_crear(
 ) AS id`;
 const actionSql = 'SELECT public.gestion_locales_traspaso_accion($1::uuid, $2::integer, $3::text, $4::text, $5::boolean)';
 let db: PGlite;
+let legacyTransferId: string;
 
 beforeAll(async () => {
   db = await PGlite.create('memory://');
@@ -38,7 +39,12 @@ beforeAll(async () => {
     '20261126205332_gestion_locales_facturas_acciones',
     '20261126210122_gestion_locales_facturas_periodo_scope',
     '20261126211047_gestion_locales_traspasos',
+    '20261212140000_gestion_locales_traspaso_aceptacion_destino',
+    '20261212141000_gestion_locales_traspaso_factura_resumen',
   ]) {
+    if (migration === '20261212141000_gestion_locales_traspaso_factura_resumen') {
+      legacyTransferId = await create(reina, { tipo: 'factura', factura: await createInvoice() });
+    }
     const file = new URL(`../../../supabase/migrations/${migration}.sql`, import.meta.url);
     await db.exec(readFileSync(file, 'utf8'));
   }
@@ -225,17 +231,24 @@ test('con reservas, impide anular la factura, convertirla a ingreso o bajar su i
   await expect(create(reina, { tipo: 'factura', factura })).rejects.toBeDefined();
 });
 
-test('solo el confirmado genera dos ajustes opuestos con la fecha original y conserva el monto del cheque', async () => {
+test.each([
+  { monto: 400_000, gastoOrigen: '600000', gastoDestino: '700000', indiceOrigen: '30.0', indiceDestino: '70.0' },
+  { monto: 1_000_000, gastoOrigen: '0', gastoDestino: '1300000', indiceOrigen: '0.0', indiceDestino: '130.0' },
+])('traspasar $monto de una factura ajusta ambos locales al confirmar y conserva el cheque', async ({
+  monto, gastoOrigen, gastoDestino, indiceOrigen, indiceDestino,
+}) => {
   const factura = await createInvoice();
-  const id = await create(reina, { tipo: 'factura', factura });
+  const id = await create(reina, { tipo: 'factura', factura, monto });
   const legs = async (claims: object | null) => (await asRole(claims, (tx) => tx.query(`
     SELECT sucursal, fecha_imputacion::text, monto_ajuste::text
     FROM public.gestion_locales_traspaso_ajustes WHERE traspaso_id = $1 ORDER BY sucursal
   `, [id]))).rows;
   expect(await legs(admin)).toEqual([]);
+  await expect(act(admin, id, 1, 'confirmar')).rejects.toMatchObject(permission);
+  expect(await legs(admin)).toEqual([]);
   await act(bilbao, id, 1, 'confirmar');
-  const sent = { sucursal: 'la-reina', fecha_imputacion: date, monto_ajuste: '-400000' };
-  const received = { sucursal: 'bilbao', fecha_imputacion: date, monto_ajuste: '400000' };
+  const sent = { sucursal: 'la-reina', fecha_imputacion: date, monto_ajuste: String(-monto) };
+  const received = { sucursal: 'bilbao', fecha_imputacion: date, monto_ajuste: String(monto) };
   expect(await legs(admin)).toEqual([received, sent]);
   expect(await legs(reina)).toEqual([sent]);
   expect(await legs(bilbao)).toEqual([received]);
@@ -258,12 +271,12 @@ test('solo el confirmado genera dos ajustes opuestos con la fecha original y con
     FROM base JOIN public.gestion_locales_traspaso_ajustes a
       ON a.traspaso_id = $2 AND a.sucursal = base.sucursal ORDER BY sucursal
   `, [factura, id]))).rows).toEqual([
-    { sucursal: 'bilbao', gasto_ajustado: '700000', indice: '70.0' },
-    { sucursal: 'la-reina', gasto_ajustado: '600000', indice: '30.0' },
+    { sucursal: 'bilbao', gasto_ajustado: gastoDestino, indice: indiceDestino },
+    { sucursal: 'la-reina', gasto_ajustado: gastoOrigen, indice: indiceOrigen },
   ]);
 });
 
-test('confirmar o cancelar ajustes de un período cerrado exige una autorización administrativa auditada', async () => {
+test('el receptor confirma tras la reapertura y el administrador puede cancelar con autorización auditada', async () => {
   const id = await create(reina);
   await closePeriod(true);
   try {
@@ -274,14 +287,17 @@ test('confirmar o cancelar ajustes de un período cerrado exige una autorizació
     await expect(act(bilbao, id, 1, 'confirmar', 'Autorizo', true)).rejects.toMatchObject(permission);
     await expect(act(admin, id, 1, 'confirmar')).rejects.toMatchObject({ code: 'P0003' });
     await expect(act(admin, id, 1, 'confirmar', ' ', true)).rejects.toMatchObject({ code: '22023' });
-    await act(admin, id, 1, 'confirmar', 'Autorización de cierre', true);
+    await expect(act(admin, id, 1, 'confirmar', 'Autorización de cierre', true)).rejects.toMatchObject(permission);
+    await closePeriod(false);
+    await act(bilbao, id, 1, 'confirmar', 'Gasto aceptado por el destino');
+    await closePeriod(true);
     await expect(act(admin, id, 2, 'cancelar')).rejects.toMatchObject({ code: 'P0003' });
     await act(admin, id, 2, 'cancelar', 'Anulación de ajuste cerrado', true);
     expect((await asRole(bilbao, (tx) => tx.query(`
       SELECT event_type, period_override, reason FROM public.gestion_locales_traspaso_events
       WHERE traspaso_id = $1 AND event_type <> 'created' ORDER BY (snapshot->>'revision')::int
     `, [id]))).rows).toEqual([
-      { event_type: 'confirmar', period_override: true, reason: 'Autorización de cierre' },
+      { event_type: 'confirmar', period_override: false, reason: 'Gasto aceptado por el destino' },
       { event_type: 'cancelar', period_override: true, reason: 'Anulación de ajuste cerrado' },
     ]);
     expect((await asRole(admin, (tx) => tx.query(
@@ -290,6 +306,30 @@ test('confirmar o cancelar ajustes de un período cerrado exige una autorizació
   } finally {
     await closePeriod(false);
   }
+});
+
+test('el destinatario solo lee el resumen de la factura vinculada a un traspaso visible', async () => {
+  const factura = await createInvoice();
+  const linked = await create(reina, { tipo: 'factura', factura });
+  const internal = await create(reina);
+  const summary = (actor: object | null, id: string, role?: string) =>
+    asRole(actor, (tx) => tx.query('SELECT to_jsonb(factura) AS resumen FROM public.gestion_locales_traspaso_factura($1) AS factura', [id]), role);
+
+  for (const actor of [reina, bilbao, admin]) {
+    expect((await summary(actor, linked)).rows).toEqual([{ resumen: {
+      numero_factura: null, proveedor: 'Proveedor de prueba', fecha_emision: date, total_factura: 1_000_000,
+    } }]);
+  }
+  expect((await summary(bilbao, legacyTransferId)).rows).toEqual((await summary(bilbao, linked)).rows);
+  for (const actor of [pv, null, wrongPurpose, unknown]) {
+    expect((await summary(actor, linked)).rows).toEqual([]);
+  }
+  expect((await summary(bilbao, internal)).rows).toEqual([]);
+  expect((await summary(bilbao, randomUUID())).rows).toEqual([]);
+  await expect(summary(null, linked, 'anon')).rejects.toMatchObject(permission);
+  await expect(asRole(bilbao, (tx) => tx.query('SELECT * FROM gestion_locales_private.traspaso_factura_resumen')))
+    .rejects.toMatchObject(permission);
+  expect((await asRole(bilbao, (tx) => tx.query('SELECT id FROM public.gestion_locales_facturas WHERE id = $1', [factura]))).rows).toEqual([]);
 });
 
 test('agrupa por el mes de imputación y conserva totales exactos sobre el máximo entero seguro', async () => {

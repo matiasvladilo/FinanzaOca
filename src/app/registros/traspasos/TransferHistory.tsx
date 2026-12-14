@@ -15,11 +15,21 @@ export default function TransferHistory({ scope, revision, onChanged }: {
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [filter, setFilter] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [selection, setSelection] = useState<{ id: string; trigger: HTMLButtonElement; revision: number }>();
   const selected = selection?.revision === revision ? selection : undefined;
   const [confirmation, setConfirmation] = useState('');
-  const { result, reload } = useTransferPage('traspasos', filter ? `sucursal=${filter}` : '', page, revision);
+  const query = pendingOnly ? 'porAceptar=1' : filter ? `sucursal=${filter}` : '';
+  const { result, reload } = useTransferPage('traspasos', query, page, revision);
+
+  function changeView(pending: boolean) {
+    if (pending === pendingOnly) return;
+    setPendingOnly(pending);
+    setPage(1);
+    setSelection(undefined);
+    setConfirmation('');
+  }
 
   function closeDetail() {
     selected?.trigger.focus();
@@ -45,6 +55,14 @@ export default function TransferHistory({ scope, revision, onChanged }: {
             )}
           </div>
         </div>
+        {scope.role === 'local' && (
+          <div role="group" aria-label="Vista de traspasos" className="flex flex-wrap gap-2">
+            <button type="button" aria-pressed={!pendingOnly} onClick={() => changeView(false)}
+              className={`${secondaryButton} aria-pressed:bg-[var(--active-bg)]`}>Todos</button>
+            <button type="button" aria-pressed={pendingOnly} onClick={() => changeView(true)}
+              className={`${secondaryButton} aria-pressed:bg-[var(--active-bg)]`}>Por aceptar</button>
+          </div>
+        )}
         {scope.role === 'admin' && (
           <div className="w-full sm:w-auto sm:min-w-48">
             <label htmlFor="transfer-branch-filter" className="mb-1 block text-[13px] font-semibold">Filtrar por sucursal</label>
@@ -115,6 +133,7 @@ export default function TransferHistory({ scope, revision, onChanged }: {
                       onSaved={(message) => {
                         setConfirmation(message);
                         closeAndFocusHistory();
+                        if (pendingOnly) setPage(1);
                         onChanged();
                       }}
                     />}
@@ -124,7 +143,8 @@ export default function TransferHistory({ scope, revision, onChanged }: {
             </ul>
           ) : (
             <p role="status" className="px-4 py-6 text-sm text-[var(--text-2)] sm:px-5">
-              {page > 1 ? 'Esta página no tiene traspasos.' : 'No hay traspasos para mostrar.'}
+              {page > 1 ? 'Esta página no tiene traspasos.'
+                : pendingOnly ? 'No tienes solicitudes por aceptar.' : 'No hay traspasos para mostrar.'}
             </p>
           )}
           <InvoicePagination label="Páginas de traspasos" page={page} more={result.more} change={(next) => {

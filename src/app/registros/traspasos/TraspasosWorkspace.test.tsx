@@ -120,10 +120,10 @@ test('el local registra un traspaso interno con su origen fijo y una observació
   }]);
 });
 
-test('el selector carga facturas del origen con paginación y descarta la selección al cambiar de origen', async () => {
+test('busca por folio en el origen, pagina los resultados y limpia la selección al cambiar de origen', async () => {
   const fetchMock = mockApi({
     get: async (query) => {
-      if (query.get('facturasOrigen') === 'bilbao') {
+      if (query.get('facturasOrigen') === 'bilbao' && query.get('numero') === '0008') {
         if (query.get('pagina') === '2') return Response.json({ facturas: [invoice] });
         return Response.json({ facturas: [{ ...invoice, id: 'otra', proveedor: 'Proveedor reciente' }], hayMas: true });
       }
@@ -136,17 +136,23 @@ test('el selector carga facturas del origen con paginación y descarta la selecc
   await user.selectOptions(screen.getByLabelText('Tipo de traspaso'), 'factura');
   await user.selectOptions(screen.getByLabelText('Origen'), 'bilbao');
   await fillBasics(user);
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('facturasOrigen='))).toBe(false);
+  await user.type(screen.getByLabelText('Número de factura'), '0008');
+  await user.click(screen.getByRole('button', { name: 'Buscar factura' }));
   const pagination = await screen.findByRole('navigation', { name: 'Páginas de facturas de origen' });
   await user.click(within(pagination).getByRole('button', { name: 'Siguiente' }));
   expect(screen.getByRole('group', { name: 'Facturas del local de origen' })).toHaveFocus();
-  await user.selectOptions(await screen.findByLabelText('Factura vinculada'), invoice.id);
+  await user.click(await screen.findByRole('button', { name: /Proveedor de Bilbao.*0008/ }));
+  expect(screen.getByText(/Factura vinculada: Proveedor de Bilbao/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText('Origen'), 'pt');
-  expect(await screen.findByText('No hay facturas de gasto registradas en este origen.')).toBeInTheDocument();
+  expect(screen.getByLabelText('Número de factura')).toHaveValue('');
+  expect(screen.queryByText(/Factura vinculada: Proveedor de Bilbao/)).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Registrar traspaso' }));
   expect(submitted(fetchMock, 'POST')).toHaveLength(0);
   await user.selectOptions(screen.getByLabelText('Origen'), 'bilbao');
+  await user.type(screen.getByLabelText('Número de factura'), '0008{Enter}');
   await user.click(within(await screen.findByRole('navigation', { name: 'Páginas de facturas de origen' })).getByRole('button', { name: 'Siguiente' }));
-  await user.selectOptions(await screen.findByLabelText('Factura vinculada'), invoice.id);
+  await user.click(await screen.findByRole('button', { name: /Proveedor de Bilbao.*0008/ }));
   await user.click(screen.getByRole('button', { name: 'Registrar traspaso' }));
   expect(await screen.findByText('Traspaso registrado.')).toBeInTheDocument();
   expect(submitted(fetchMock, 'POST')).toMatchObject([{
@@ -171,7 +177,61 @@ test('el receptor confirma con la revisión vigente y puede consultar la auditor
   }]);
 });
 
-test('el origen puede observar un traspaso pendiente y el admin puede autorizar un período cerrado', async () => {
+test('el receptor ve los datos de la factura vinculada antes de aceptar', async () => {
+  mockApi({
+    get: async (query) => {
+      if (query.has('traspaso')) return Response.json({ eventos: [] });
+      if (query.get('facturaDe') === transfer.id) return Response.json({ facturaVinculada: [invoice] });
+      return Response.json({ traspasos: [{ ...transfer, tipo: 'factura', facturaId: invoice.id, monto: 10000 }] });
+    },
+  });
+  const user = userEvent.setup();
+  render(<TraspasosWorkspace scope={{ role: 'local', branch: 'la-reina' }} />);
+  const detail = await openTransfer(user);
+  expect(await within(detail).findByText('0008')).toBeInTheDocument();
+  expect(within(detail).getByText('Proveedor de Bilbao')).toBeInTheDocument();
+  expect(within(detail).getByText('24-11-2026')).toBeInTheDocument();
+  expect(within(detail).getByText('$15.000')).toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Confirmar traspaso' }));
+  expect(within(detail).getByText(/\$10\.000.*Bilbao.*La Reina/)).toBeInTheDocument();
+});
+
+test('Por aceptar vuelve a la primera página y quita la solicitud al confirmarla', async () => {
+  const sent = { ...transfer, id: 'enviado', origen: 'la-reina', destino: 'pv' };
+  let confirmed = false;
+  const fetchMock = mockApi({
+    get: async (query) => {
+      if (query.has('traspaso')) return Response.json({ eventos: [] });
+      if (query.has('porAceptar')) {
+        return Response.json({ traspasos: confirmed ? [] : [transfer] });
+      }
+      return Response.json({ traspasos: [sent], hayMas: true });
+    },
+    patch: async () => {
+      confirmed = true;
+      return Response.json({ ok: true });
+    },
+  });
+  const user = userEvent.setup();
+  render(<TraspasosWorkspace scope={{ role: 'local', branch: 'la-reina' }} />);
+
+  const pages = await screen.findByRole('navigation', { name: 'Páginas de traspasos' });
+  await user.click(within(pages).getByRole('button', { name: 'Siguiente' }));
+  const view = screen.getByRole('button', { name: 'Por aceptar' });
+  await user.click(view);
+  expect(view).toHaveAttribute('aria-pressed', 'true');
+  expect(fetchMock.mock.calls.some(([url]) => url.includes('porAceptar=1') && !url.includes('pagina='))).toBe(true);
+
+  const detail = await openTransfer(user);
+  expect(screen.queryByRole('button', { name: /Ver detalle.*La Reina.*Providencia/ })).not.toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Confirmar traspaso' }));
+  await user.type(within(detail).getByLabelText('Motivo'), 'Factura revisada');
+  await user.click(within(detail).getByRole('button', { name: 'Guardar confirmación' }));
+  expect(await screen.findByText('No tienes solicitudes por aceptar.')).toBeInTheDocument();
+  expect(screen.getByText('Traspaso confirmado.')).toBeInTheDocument();
+});
+
+test('el origen puede observar y el administrador puede autorizar una cancelación en período cerrado', async () => {
   const fetchMock = mockApi({
     patch: vi.fn()
       .mockResolvedValueOnce(Response.json({ code: 'period_closed', message: 'Período cerrado.' }, { status: 409 }))
@@ -184,18 +244,28 @@ test('el origen puede observar un traspaso pendiente y el admin puede autorizar 
   expect(within(localDetail).queryByRole('button', { name: 'Confirmar traspaso' })).not.toBeInTheDocument();
   view.unmount();
 
+  const adminView = render(<TraspasosWorkspace scope={{ role: 'admin' }} />);
+  const pending = await openTransfer(user);
+  expect(within(pending).queryByRole('button', { name: 'Confirmar traspaso' })).not.toBeInTheDocument();
+  adminView.unmount();
+
+  vi.stubGlobal('fetch', vi.fn((url: string, options?: RequestInit) =>
+    options?.method === 'PATCH' || url.includes('traspaso=')
+      ? fetchMock(url, options)
+      : Promise.resolve(Response.json({ traspasos: [{ ...transfer, estado: 'confirmado' }] })),
+  ));
   render(<TraspasosWorkspace scope={{ role: 'admin' }} />);
   const detail = await openTransfer(user);
-  await user.click(within(detail).getByRole('button', { name: 'Confirmar traspaso' }));
+  await user.click(within(detail).getByRole('button', { name: 'Cancelar traspaso' }));
   await user.type(within(detail).getByLabelText('Motivo'), 'Cuadre autorizado');
   expect(within(detail).queryByRole('checkbox')).not.toBeInTheDocument();
-  await user.click(within(detail).getByRole('button', { name: 'Guardar confirmación' }));
+  await user.click(within(detail).getByRole('button', { name: 'Guardar cancelación' }));
   const override = await within(detail).findByRole('checkbox', { name: 'Autorizar ajuste en período cerrado' });
   expect(override).not.toBeChecked();
-  expect(within(detail).getByRole('button', { name: 'Guardar confirmación' })).toBeDisabled();
+  expect(within(detail).getByRole('button', { name: 'Guardar cancelación' })).toBeDisabled();
   await user.click(override);
-  await user.click(within(detail).getByRole('button', { name: 'Guardar confirmación' }));
-  expect(await screen.findByText('Traspaso confirmado.')).toBeInTheDocument();
+  await user.click(within(detail).getByRole('button', { name: 'Guardar cancelación' }));
+  expect(await screen.findByText('Traspaso cancelado.')).toBeInTheDocument();
   expect(submitted(fetchMock, 'PATCH')).toMatchObject([{ autorizarPeriodo: false }, { autorizarPeriodo: true }]);
 });
 

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react
 import { MAX_TRANSFER_REASON, TRANSFER_API_PATH, type TransferAction, type TransferRecord } from '@/lib/gestion-locales/transfer-contract';
 import { branchLabel, controlClass, primaryButton, secondaryButton, type InvoiceScope } from '../facturas/invoice-ui';
 import TransferAudit from './TransferAudit';
-import { TransferAlert, timestamp } from './transfer-ui';
+import { calendarDate, currency, timestamp, TransferAlert, TransferLoading, TransferLoadError, useTransferPage } from './transfer-ui';
 
 const actionLabels: Record<TransferAction, [button: string, submit: string, success: string]> = {
   confirmar: ['Confirmar traspaso', 'Guardar confirmación', 'Traspaso confirmado.'],
@@ -17,7 +17,7 @@ function availableActions(transfer: TransferRecord, scope: InvoiceScope): Transf
   const sender = scope.role === 'local' && scope.branch === transfer.origen;
   const receiver = scope.role === 'local' && scope.branch === transfer.destino;
   if (transfer.estado === 'pendiente') {
-    if (admin || receiver) actions.push('confirmar');
+    if (receiver) actions.push('confirmar');
     if (admin || sender || receiver) actions.push('observar');
   }
   if (transfer.estado === 'observado' && (admin || sender)) actions.push('reactivar');
@@ -91,7 +91,7 @@ function TransferActionForm({
     <form onSubmit={submit} noValidate className="space-y-3 rounded-xl border border-[var(--border-2)] bg-[var(--card)] p-3 sm:p-4">
       <p className="text-sm font-bold">{label}</p>
       {action === 'confirmar' && (
-        <p className="text-[13px] text-[var(--text-2)]">El monto se descontará del gasto de {branchLabel(transfer.origen)} y se imputará a {branchLabel(transfer.destino)}.</p>
+        <p className="text-[13px] text-[var(--text-2)]">{currency.format(transfer.monto)} se descontarán del gasto de {branchLabel(transfer.origen)} y se sumarán al gasto de {branchLabel(transfer.destino)}.</p>
       )}
       {action === 'cancelar' && transfer.estado === 'confirmado' && (
         <p className="text-[13px] text-[var(--text-2)]">Se revertirá el ajuste aplicado a los dos locales.</p>
@@ -126,6 +126,27 @@ function TransferActionForm({
         <button type="button" className={secondaryButton} onClick={back} disabled={saving}>Volver a acciones</button>
       </div>
     </form>
+  );
+}
+
+function LinkedInvoice({ transferId }: { transferId: string }) {
+  const { result, reload } = useTransferPage('facturaVinculada', `facturaDe=${transferId}`, 1);
+  const invoice = result?.kind === 'ready' ? result.rows[0] : undefined;
+
+  return (
+    <section aria-label="Factura vinculada" className="space-y-2 rounded-xl border border-[var(--border-2)] bg-[var(--card)] p-3">
+      <h4 className="text-sm font-bold">Factura vinculada al solicitar</h4>
+      {!result && <TransferLoading>Cargando factura vinculada…</TransferLoading>}
+      {result?.kind === 'error' && <TransferLoadError message={result.message} reload={reload} />}
+      {invoice && (
+        <dl className="grid grid-cols-2 gap-3 text-[13px] wrap-anywhere lg:grid-cols-4">
+          <div><dt className="text-[var(--text-2)]">Folio</dt><dd className="font-semibold">{invoice.numeroFactura || 'Sin folio'}</dd></div>
+          <div><dt className="text-[var(--text-2)]">Proveedor</dt><dd>{invoice.proveedor}</dd></div>
+          <div><dt className="text-[var(--text-2)]">Vencimiento</dt><dd><time dateTime={invoice.fechaEmision}>{calendarDate(invoice.fechaEmision)}</time></dd></div>
+          <div><dt className="text-[var(--text-2)]">Total factura</dt><dd className="font-semibold tabular-nums">{currency.format(invoice.totalFactura)}</dd></div>
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -166,9 +187,9 @@ export default function TransferDetail({ transfer, scope, close, onSaved, reload
             <dd><time dateTime={transfer.confirmadoEn}>{timestamp.format(new Date(transfer.confirmadoEn))}</time></dd>
           </div>
         )}
-        {transfer.facturaId && <div><dt className="text-[13px] text-[var(--text-2)]">Factura vinculada</dt><dd>{transfer.facturaId}</dd></div>}
         {transfer.observacion && <div><dt className="text-[13px] text-[var(--text-2)]">Observación del registro</dt><dd className="whitespace-pre-wrap">{transfer.observacion}</dd></div>}
       </dl>
+      {transfer.facturaId && <LinkedInvoice transferId={transfer.id} />}
       {action ? (
         <TransferActionForm key={action} action={action} transfer={transfer} admin={scope.role === 'admin'}
           back={() => {

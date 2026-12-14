@@ -20,6 +20,7 @@ const routes = new Map([
   ['/traspasos', { resource: 'gestion_locales_traspasos', methods: ['GET'], allowQuery: true }],
   ['/traspasos/historial', { resource: 'gestion_locales_traspaso_events', methods: ['GET'], allowQuery: true }],
   ['/traspasos/ajustes', { resource: 'gestion_locales_traspaso_resumen', methods: ['GET'], allowQuery: true }],
+  ['/traspasos/factura', { resource: 'rpc/gestion_locales_traspaso_factura', methods: ['GET'], allowQuery: true }],
   ['/traspasos/crear', { resource: 'rpc/gestion_locales_traspaso_crear', methods: ['POST'], allowQuery: false }],
   ['/traspasos/accion', { resource: 'rpc/gestion_locales_traspaso_accion', methods: ['POST'], allowQuery: false }],
   ['/cierres', { resource: 'gestion_locales_cierres_caja', methods: ['GET'], allowQuery: true }],

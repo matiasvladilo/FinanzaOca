@@ -171,6 +171,7 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['GET', '/traspasos', '/rest/v1/gestion_locales_traspasos'],
     ['GET', '/traspasos/historial', '/rest/v1/gestion_locales_traspaso_events'],
     ['GET', '/traspasos/ajustes?select=sucursal', '/rest/v1/gestion_locales_traspaso_resumen?select=sucursal'],
+    ['GET', '/traspasos/factura?p_traspaso=prueba', '/rest/v1/rpc/gestion_locales_traspaso_factura?p_traspaso=prueba'],
     ['POST', '/traspasos/crear', '/rest/v1/rpc/gestion_locales_traspaso_crear'],
     ['POST', '/traspasos/accion', '/rest/v1/rpc/gestion_locales_traspaso_accion'],
     ['GET', '/cierres?select=fecha', '/rest/v1/gestion_locales_cierres_caja?select=fecha'],

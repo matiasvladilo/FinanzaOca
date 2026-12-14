@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getRecordsActor, normalizeBranch, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
 import { INVOICE_EVENT_PAGE_SIZE, INVOICE_PAGE_SIZE } from '@/lib/gestion-locales/invoice-contract';
+import { parseInvoiceFilters } from '@/lib/gestion-locales/invoice-filters';
 import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
 import { readRecordsFields, recordsReply as reply, recordsUuid as uuid } from '@/lib/gestion-locales/records-api';
 import { RecordsStoreError } from '@/lib/gestion-locales/records-staging';
@@ -50,18 +51,33 @@ export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const pageParam = params.get('pagina') ?? '1';
   const invoiceBranch = params.get('facturasOrigen');
+  const linkedInvoiceId = params.get('facturaDe');
+  const pending = params.get('porAceptar');
   const id = params.get('traspaso');
   const month = params.get('ajustesMes');
   const monthDate = month === null ? null : month + '-01';
   if (!/^[1-9][0-9]{0,6}$/.test(pageParam) || (id !== null && (!uuid.test(id) || invoiceBranch !== null || month !== null))
-    || (monthDate !== null && (!isCalendarDate(monthDate) || invoiceBranch !== null))) {
+    || (monthDate !== null && (!isCalendarDate(monthDate) || invoiceBranch !== null))
+    || (linkedInvoiceId !== null && (!uuid.test(linkedInvoiceId) || id !== null || invoiceBranch !== null || month !== null))
+    || (pending !== null && (pending !== '1' || id !== null || linkedInvoiceId !== null || invoiceBranch !== null || month !== null))) {
     return invalid('Revisa los filtros de la consulta.');
   }
   const page = Number(pageParam);
   const branch = resolveRecordsBranch(actor, invoiceBranch ?? params.get('sucursal') ?? undefined);
   if (!branch.ok) return branch.reason === 'outside-scope' ? forbidden() : invalid('Selecciona una sucursal válida.');
+  if (pending && actor.role !== 'local') return forbidden();
+  const number = invoiceBranch === null ? null : params.get('numero');
+  const invoiceFilters = number === null ? null : parseInvoiceFilters(new URLSearchParams({ numero: number }));
+  if (number !== null && !invoiceFilters) return invalid('Revisa el número de factura.');
   try {
     const store = await openTransferStore(req.cookies.get(SESSION_COOKIE)?.value);
+    if (pending && actor.role === 'local') {
+      return pageRows('traspasos', await store.list(actor.branch, page, true), TRANSFER_PAGE_SIZE);
+    }
+    if (linkedInvoiceId) {
+      const factura = await store.linkedInvoice(linkedInvoiceId);
+      return factura ? reply({ facturaVinculada: [factura] }) : missing();
+    }
     if (monthDate) {
       const rows = await store.adjustments(monthDate, branch.branch);
       let neto = BigInt(0);
@@ -73,7 +89,7 @@ export async function GET(req: NextRequest) {
       return reply({ periodo: month, ajustes, neto: String(neto) });
     }
     if (invoiceBranch !== null && branch.branch) {
-      return pageRows('facturas', await store.invoiceOptions(branch.branch, page), INVOICE_PAGE_SIZE);
+      return pageRows('facturas', await store.invoiceOptions(branch.branch, page, invoiceFilters), INVOICE_PAGE_SIZE);
     }
     if (id) {
       const events = await store.events(id, branch.branch, page);
@@ -134,7 +150,8 @@ export async function PATCH(req: NextRequest) {
   if (!action || typeof traspasoId !== 'string' || !uuid.test(traspasoId)
     || typeof revision !== 'number' || !Number.isInteger(revision) || revision < 1 || revision >= 2_147_483_647
     || (autorizarPeriodo !== undefined && typeof autorizarPeriodo !== 'boolean')) return invalid();
-  if (actor.role === 'local' && (action === 'cancelar' || autorizarPeriodo)) return forbidden();
+  if ((action === 'confirmar' && actor.role !== 'local')
+    || (actor.role === 'local' && (action === 'cancelar' || autorizarPeriodo))) return forbidden();
   try {
     const store = await openTransferStore(req.cookies.get(SESSION_COOKIE)?.value);
     const transfer = await store.get(traspasoId, actor.role === 'local' ? actor.branch : null);
@@ -147,6 +164,9 @@ export async function PATCH(req: NextRequest) {
     await store.applyAction(traspasoId, revision, action, reason, autorizarPeriodo === true);
     return reply({ ok: true });
   } catch (error) {
+    if (action === 'confirmar' && error instanceof RecordsStoreError && error.code === 'period_closed') {
+      return reply({ message: 'Pide a administración que reabra el período antes de confirmar el traspaso.', code: error.code }, 409);
+    }
     return storeFailure(error);
   }
 }

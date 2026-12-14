@@ -169,7 +169,7 @@ Los administradores y usuarios de local pueden ingresar a cualquiera de las dos 
 | Merma | Crear, ver y gestionar toda | Crear, ver y gestionar la de su sucursal |
 | Ver traspasos | Todos | Solo si su sucursal es origen o destino |
 | Crear traspaso | Para cualquier origen autorizado | Con su sucursal como origen |
-| Confirmar traspaso | Según facultad administrativa | Solo cuando su sucursal es destino |
+| Confirmar traspaso | Reabre el período si es necesario | Solo cuando su sucursal es destino |
 | Observar discrepancia | Cualquier traspaso | Solo si su sucursal participa |
 | Cancelar o corregir | Según reglas administrativas y período | Solicitar; no eliminar definitivamente |
 | Ver historial y auditoría | Todas las sucursales | Registros visibles de su sucursal y traspasos participantes |
@@ -251,7 +251,7 @@ Ambas fuentes deben consolidarse mediante una capa de normalización que:
 - no modifique las planillas históricas de producción;
 - no aplique retroactivamente la nueva fórmula de traspasos a períodos históricos ya ajustados manualmente.
 
-En la vista aislada de Análisis, cada local con corte configurado toma las facturas y los cierres de la demostración de Sheets anteriores al corte. Desde ese día, inclusive, toma los registros de Supabase staging. Las facturas nuevas clasificadas como ingreso se informan como ingresos de Facturas. Las ventas de los indicadores provienen de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
+En la vista aislada de Análisis, cada local con corte configurado toma las facturas y los cierres de la demostración de Sheets anteriores al corte. Desde ese día, inclusive, toma los registros de Supabase staging. Las ventas de los indicadores provienen de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
 
 La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina`, `bilbao` y `produccion`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y Producción, y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
 
@@ -288,9 +288,9 @@ Campos compatibles con la estructura histórica:
 
 Reglas:
 
-- La factura se ingresa por su monto original completo.
-- Los traspasos no se descuentan manualmente del monto de la factura.
-- Toda factura suma como gasto, cualquiera sea su tipo y su origen. El lado que se parecería a un ingreso se representa con un traspaso financiero, no con una factura de tipo INGRESO. Eximir una sola de las dos fuentes haría que el mismo hecho sumara distinto según de qué lado del corte cayera.
+- La factura se registra como gasto por su monto original completo.
+- Un traspaso confirmado ajusta el gasto de ambos locales y conserva íntegro el monto de la factura y del pago.
+- El análisis conserva el importe registrado de los documentos históricos, incluidos los etiquetados como `INGRESO`.
 - El campo `fecha_emision` contiene la **fecha de vencimiento**, es obligatorio y determina el mes financiero: el negocio se mide por caja, así que el gasto se imputa por cobro y no por recepción. El identificador conserva el nombre `fecha_emision` porque replica la columna `FECHA_EMITIDA` de la planilla histórica de Ventas, que ya usaba ese nombre para el vencimiento. En la interfaz se muestra como «Fecha de vencimiento».
 - El campo `fecha` es la **fecha de ingreso**: cuándo llega el producto. No influye en el mes financiero. En la interfaz se muestra como «Fecha de ingreso».
 - Se validan duplicidades de folio por sucursal, tipo y proveedor, normalizando espacios y mayúsculas.
@@ -324,6 +324,8 @@ Resultado:
 
 Se permiten múltiples traspasos asociados a una factura, siempre que la suma confirmada y reservada no supere el importe disponible.
 
+El local de origen puede buscar la factura por número completo o parcial. Los resultados muestran el proveedor, el folio, el vencimiento y el monto para distinguir folios que coinciden. Los participantes pueden consultar esos cuatro datos tal como quedaron al momento de solicitar el traspaso. Para los traspasos anteriores a esta función se muestran los valores disponibles al habilitarla.
+
 ### 9.2 Tipo B: traspaso interno
 
 Redistribución financiera de mercadería previamente adquirida. Disminuye el gasto del local de origen y aumenta el del local de destino por el mismo monto. No exige factura, pero sí una observación justificativa. No genera movimiento de dinero.
@@ -355,7 +357,9 @@ El receptor confirma el traspaso o informa una discrepancia. Solo los traspasos 
 
 La confirmación debe ser una operación atómica e idempotente: ajusta ambos locales una sola vez o no ajusta ninguno.
 
-En la vista de Traspasos, el local de origen registra el movimiento y puede volver a enviar uno observado. Los locales participantes pueden observar un traspaso pendiente. El destino o un administrador puede confirmarlo. Un administrador puede cancelar un traspaso, incluido uno confirmado. Cada acción guarda el motivo y el actor. Un traspaso cancelado libera el saldo reservado.
+En la vista de Traspasos, el local de origen registra el movimiento y puede volver a enviar uno observado. Los locales participantes pueden observar un traspaso pendiente. La confirmación corresponde al local de destino. Un administrador puede cancelar un traspaso, incluido uno confirmado. Cada acción guarda el motivo y el actor. Un traspaso cancelado libera el saldo reservado.
+
+En el historial de cada local, la vista **Por aceptar** muestra las solicitudes pendientes que recibió esa sucursal.
 
 ### 9.5 Fórmula financiera
 
@@ -373,7 +377,7 @@ En staging, Traspasos muestra los ajustes confirmados por mes y sucursal. El tab
 
 ### 9.6 Fecha de imputación y períodos
 
-Si un traspaso se registra el 30 de noviembre y se confirma el 2 de diciembre, se imputa al 30 de noviembre en ambos locales si el período sigue abierto. Si está cerrado, se requiere autorización administrativa y una auditoría explícita del ajuste.
+Si un traspaso se registra el 30 de noviembre y se confirma el 2 de diciembre, se imputa al 30 de noviembre en ambos locales si el período sigue abierto. Si está cerrado, administración debe reabrirlo con motivo antes de que el destino confirme.
 
 ## 10. Cierre de caja
 
@@ -479,7 +483,7 @@ La integración no se considera terminada hasta demostrar que:
 - el administrador puede gestionar todas las sucursales;
 - un usuario local no puede leer ni modificar registros de otra sucursal cambiando URL, body, cookies de interfaz o llamadas directas a la API;
 - un usuario local solo ve traspasos donde su sucursal participa;
-- solo el receptor autorizado o un administrador puede confirmar un traspaso;
+- solo el receptor autorizado puede confirmar un traspaso;
 - las API aplican la autorización aunque se invoquen sin la interfaz;
 - RLS bloquea el mismo acceso directamente en la base de datos;
 - las pruebas de RLS se ejecutan sin `service_role`;
