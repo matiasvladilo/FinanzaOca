@@ -113,3 +113,23 @@ test('expone conflictos de acciones para permitir actualizar la vista', async ()
     expect(await response.json()).toMatchObject({ code });
   }
 });
+
+test('la bandeja por revisar es exclusiva del admin y no admite otros filtros', async () => {
+  // Un local solicita correcciones, no las revisa: la bandeja no es para él.
+  expect((await GET(await request(bilbao, '?porRevisar=1'))).status).toBe(403);
+  // El filtro cruza todas las sucursales y meses, así que combinarlo es un error del llamador.
+  for (const query of ['?porRevisar=1&mes=2026-09', '?porRevisar=1&sucursal=Bilbao', '?porRevisar=0', '?porRevisar=si']) {
+    expect((await GET(await request(admin, query))).status).toBe(400);
+  }
+  expect(operations.list).not.toHaveBeenCalled();
+});
+
+test('la bandeja por revisar pide las solicitudes pendientes de todas las sucursales', async () => {
+  operations.list.mockResolvedValueOnce(Array.from({ length: 51 }, (_, id) => ({ id })));
+  const response = await GET(await request(admin, '?porRevisar=1&pagina=2'));
+  expect(response.status).toBe(200);
+  const result = await response.json();
+  expect(result.cierres).toHaveLength(50);
+  expect(result.hayMas).toBe(true);
+  expect(operations.list).toHaveBeenCalledWith(null, null, 2, true);
+});

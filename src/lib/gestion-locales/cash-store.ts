@@ -21,11 +21,16 @@ type ActionInput = {
 export async function openCashStore(session: string | undefined) {
   const { call, readRows } = await openRecordsRelay(session, '/cierres');
   return {
-    list(sucursal: RecordsBranch | null, month: string | null, page: number) {
+    // `pendingOnly` arma la bandeja de revisión del admin: solo cierres con una
+    // solicitud de corrección abierta y, a diferencia del historial, ordenados
+    // del más antiguo al más nuevo — lo que lleva más tiempo esperando se
+    // atiende primero.
+    list(sucursal: RecordsBranch | null, month: string | null, page: number, pendingOnly = false) {
       const query = new URLSearchParams({
-        select: columns, order: 'fecha.desc,id.desc',
+        select: columns, order: pendingOnly ? 'updated_at.asc,id.asc' : 'fecha.desc,id.desc',
         limit: String(CASH_PAGE_SIZE + 1), offset: String((page - 1) * CASH_PAGE_SIZE),
       });
+      if (pendingOnly) query.set('solicitud', 'eq.correccion');
       if (sucursal) query.set('branch', 'eq.' + sucursal);
       if (month) {
         const [year, number] = month.split('-').map(Number);

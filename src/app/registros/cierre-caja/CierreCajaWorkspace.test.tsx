@@ -260,3 +260,36 @@ test('permite refrescar el historial cuando la revisión del cierre cambió', as
   expect(screen.queryByRole('region', { name: 'Detalle del cierre' })).not.toBeInTheDocument();
   expect((await screen.findAllByRole('button', { name: 'Ver cierre de Bilbao del 27/11/2026' }))[0]).toBeInTheDocument();
 });
+
+test('un local no tiene bandeja por revisar porque solicita la corrección, no la resuelve', async () => {
+  const fetchMock = mockApi(async () => Response.json({ cierres: [record] }));
+  localWorkspace();
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: 'Por revisar' })).not.toBeInTheDocument();
+});
+
+test('el admin abre la bandeja por revisar, que descarta los filtros y vuelve a la primera página', async () => {
+  const pedido: CashRecord = { ...record, id: 'cierre-pendiente', solicitud: 'correccion' };
+  const fetchMock = mockApi(async (url) => Response.json({
+    cierres: url.includes('porRevisar=1') ? [pedido] : [record], hayMas: !url.includes('porRevisar=1'),
+  }));
+  const user = userEvent.setup();
+  render(<CierreCajaWorkspace scope={{ role: 'admin' }} username="admin-prueba" today={today} />);
+
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filtrar por sucursal' }), 'bilbao');
+  await user.click(await screen.findByRole('button', { name: 'Siguiente' }));
+  await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${endpoint}?sucursal=bilbao&pagina=2`));
+
+  await user.click(screen.getByRole('button', { name: 'Por revisar' }));
+
+  // La bandeja es excluyente con los filtros y con la página en que estabas.
+  await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${endpoint}?porRevisar=1`));
+  expect(screen.queryByRole('combobox', { name: 'Filtrar por sucursal' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Filtrar por mes')).not.toBeInTheDocument();
+  // La insignia sale dos veces: la tabla y las tarjetas del diseño angosto.
+  expect(await screen.findAllByText('Pendiente de corrección')).not.toHaveLength(0);
+
+  await user.click(screen.getByRole('button', { name: 'Todos' }));
+  await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(endpoint));
+});

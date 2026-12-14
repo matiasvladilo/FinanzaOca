@@ -74,12 +74,22 @@ export async function GET(req: NextRequest) {
   if (!scope.ok) return scope.reason === 'outside-scope' ? forbidden() : invalid('Selecciona una sucursal válida.');
   const month = params.get('mes');
   const page = params.get('pagina') ?? '1';
-  if ((month !== null && !isCalendarDate(month + '-01')) || !/^[1-9][0-9]{0,6}$/.test(page)) {
+  // La bandeja recorre todas las sucursales y meses, así que acompañarla de
+  // `mes` o `sucursal` describe una consulta que no existe: se rechaza en vez
+  // de ignorar el filtro en silencio.
+  const pending = params.get('porRevisar');
+  if ((month !== null && !isCalendarDate(month + '-01')) || !/^[1-9][0-9]{0,6}$/.test(page)
+    || (pending !== null && (pending !== '1' || month !== null || params.get('sucursal') !== null))) {
     return invalid('Revisa el mes o la página de la consulta.');
   }
+  // Inverso a la bandeja de traspasos: ahí revisa el local y acá el admin,
+  // porque un local solicita la corrección pero nunca la resuelve.
+  if (pending && actor.role !== 'admin') return forbidden();
   try {
     const store = await openCashStore(req.cookies.get(SESSION_COOKIE)?.value);
-    const rows = await store.list(scope.branch, month, Number(page));
+    const rows = pending
+      ? await store.list(null, null, Number(page), true)
+      : await store.list(scope.branch, month, Number(page));
     return reply({ cierres: rows.slice(0, CASH_PAGE_SIZE), ...(rows.length > CASH_PAGE_SIZE ? { hayMas: true } : {}) });
   } catch (error) {
     return storeFailure(error);

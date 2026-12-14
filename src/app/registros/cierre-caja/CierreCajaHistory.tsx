@@ -7,7 +7,7 @@ import { branchLabel, controlClass, errorClass, focusClass, panelClass, secondar
 import CierreCajaDetail from './CierreCajaDetail';
 import { cashCurrency, cashPayments, cashRequestLabel, cashStateLabel, cashTimestamp, formatCashDate } from './cash-ui';
 
-type HistoryQuery = { branch: string; month: string; page: number };
+type HistoryQuery = { branch: string; month: string; page: number; pending: boolean };
 type HistoryResult = { error: string } | { rows: CashRecord[]; more: boolean };
 
 const columns = ['Fecha', 'Sucursal', 'Responsable', ...cashPayments.map(({ label }) => label), 'Total ventas', 'Registrado por', 'Estado'];
@@ -135,8 +135,13 @@ export default function CierreCajaHistory({ scope, today, query, setQuery }: {
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams();
-    if (scope.role === 'admin' && query.branch) params.set('sucursal', query.branch);
-    if (query.month) params.set('mes', query.month);
+    // La bandeja es excluyente con los filtros: el servidor rechaza la mezcla.
+    if (query.pending) {
+      params.set('porRevisar', '1');
+    } else {
+      if (scope.role === 'admin' && query.branch) params.set('sucursal', query.branch);
+      if (query.month) params.set('mes', query.month);
+    }
     if (query.page > 1) params.set('pagina', String(query.page));
     const endpoint = params.size ? `${CASH_API_PATH}?${params}` : CASH_API_PATH;
     const fallback = 'No se pudo cargar el historial de cierres.';
@@ -163,6 +168,15 @@ export default function CierreCajaHistory({ scope, today, query, setQuery }: {
     setQuery({ ...query });
   }
 
+  // Cambiar de vista limpia los filtros, que son excluyentes con la bandeja, y
+  // vuelve a la primera página: la paginación de una vista no sirve en la otra.
+  function changeView(pending: boolean) {
+    if (pending === query.pending) return;
+    setSelection(undefined);
+    setConfirmation(undefined);
+    setQuery({ branch: '', month: '', page: 1, pending });
+  }
+
   function changed(message: string, date: string) {
     heading.current?.focus();
     setSelection((current) => current?.cash.id === selected?.cash.id ? undefined : current);
@@ -181,6 +195,14 @@ export default function CierreCajaHistory({ scope, today, query, setQuery }: {
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {scope.role === 'admin' && (
+            <div role="group" aria-label="Vista de cierres" className="flex flex-wrap gap-2">
+              <button type="button" aria-pressed={!query.pending} onClick={() => changeView(false)}
+                className={`${secondaryButton} aria-pressed:bg-[var(--active-bg)]`}>Todos</button>
+              <button type="button" aria-pressed={query.pending} onClick={() => changeView(true)}
+                className={`${secondaryButton} aria-pressed:bg-[var(--active-bg)]`}>Por revisar</button>
+            </div>
+          )}
+          {scope.role === 'admin' && !query.pending && (
             <div className="min-w-0 grow sm:grow-0">
               <label htmlFor={filterId + '-branch'} className="mb-1.5 block text-[13px] font-semibold">Filtrar por sucursal</label>
               <select id={filterId + '-branch'} value={query.branch} className={controlClass}
@@ -190,15 +212,19 @@ export default function CierreCajaHistory({ scope, today, query, setQuery }: {
               </select>
             </div>
           )}
-          <div className="min-w-0 grow sm:grow-0">
-            <label htmlFor={filterId + '-month'} className="mb-1.5 block text-[13px] font-semibold">Filtrar por mes</label>
-            <input id={filterId + '-month'} type="month" value={query.month} className={controlClass}
-              onChange={(event) => setQuery({ ...query, month: event.target.value, page: 1 })} />
-          </div>
-          {query.month && (
-            <button type="button" className={secondaryButton} onClick={() => setQuery({ ...query, month: '', page: 1 })}>
-              Quitar filtro de mes
-            </button>
+          {!query.pending && (
+            <>
+              <div className="min-w-0 grow sm:grow-0">
+                <label htmlFor={filterId + '-month'} className="mb-1.5 block text-[13px] font-semibold">Filtrar por mes</label>
+                <input id={filterId + '-month'} type="month" value={query.month} className={controlClass}
+                  onChange={(event) => setQuery({ ...query, month: event.target.value, page: 1 })} />
+              </div>
+              {query.month && (
+                <button type="button" className={secondaryButton} onClick={() => setQuery({ ...query, month: '', page: 1 })}>
+                  Quitar filtro de mes
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -229,7 +255,9 @@ export default function CierreCajaHistory({ scope, today, query, setQuery }: {
               onOpen={(cash, trigger) => setSelection({ query, cash, trigger })} />
           ) : (
             <p className="px-4 py-6 text-sm text-[var(--text-2)] sm:px-5">
-              {hasFilters ? 'No hay cierres para los filtros seleccionados.' : 'Aún no hay cierres de caja registrados.'}
+              {query.pending
+                ? 'No hay solicitudes por revisar.'
+                : hasFilters ? 'No hay cierres para los filtros seleccionados.' : 'Aún no hay cierres de caja registrados.'}
             </p>
           )}
           <InvoicePagination label="Paginación de cierres" page={query.page} more={result.more}
