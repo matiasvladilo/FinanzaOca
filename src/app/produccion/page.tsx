@@ -496,7 +496,22 @@ function ProduccionContenido() {
       {tab === 'resumen' && (
       <>
       {/* ── KPI Cards ────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        {/* Total producido = lo que Producción le vendió a las sucursales (que
+            ellas anotan como el proveedor "Panadería y Pastelería") + el pan
+            externo. Es el mismo `volumenProducido` que ya alimenta todos los
+            ratios de abajo, así que acá solo se muestra, no se recalcula.
+            No suma al total del grupo: la parte interna es intercompañía. */}
+        <KPICard
+          label="Producción total"
+          value={kpi ? fmt(kpi.volumenProducido) : '—'}
+          sub={kpi
+            ? `Interna ${fmt(kpi.ventasInternas)} (Panadería y Pastelería en las sucursales) + externa ${fmt(kpi.totalVentas)}`
+            : undefined}
+          icon={Factory}
+          color="bg-indigo-500"
+          loading={loading}
+        />
         <KPICard
           label="Ventas externas"
           value={kpi ? fmt(kpi.totalVentas) : '—'}
