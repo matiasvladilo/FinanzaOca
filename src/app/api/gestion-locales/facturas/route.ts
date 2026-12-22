@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
-import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
+import { getRecordsAreaActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
 import {
   INVOICE_ADMIN_ACTIONS, INVOICE_EVENT_PAGE_SIZE, INVOICE_PAGE_SIZE, INVOICE_REQUEST_ACTIONS, MAX_INVOICE_REASON,
 } from '@/lib/gestion-locales/invoice-contract';
@@ -51,7 +51,7 @@ function storeFailure(error: unknown) {
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  const actor = getRecordsActor(auth.user);
+  const actor = getRecordsAreaActor(auth.user);
   if (!actor) return forbidden();
 
   const params = req.nextUrl.searchParams;
@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  const actor = getRecordsActor(auth.user);
+  const actor = getRecordsAreaActor(auth.user);
   if (!actor) return forbidden();
 
   const body = await readRecordsFields(req, 'Revisa los datos de la factura.');
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  const actor = getRecordsActor(auth.user);
+  const actor = getRecordsAreaActor(auth.user);
   if (!actor) return forbidden();
   const body = await readRecordsFields(req, 'Revisa los datos de la factura.');
   if (body instanceof NextResponse) return body;

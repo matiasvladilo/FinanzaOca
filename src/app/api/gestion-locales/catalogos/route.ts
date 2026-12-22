@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
-import { getRecordsActor } from '@/lib/gestion-locales/authorization';
+import { getRecordsAreaActor } from '@/lib/gestion-locales/authorization';
 import { validarAsignacionTipo, validarCatalogoNombre, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
 import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { productosDelTipo } from '@/lib/gestion-locales/catalogo-pertenencia';
@@ -32,7 +32,7 @@ function store(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  if (!getRecordsActor(auth.user)) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
+  if (!getRecordsAreaActor(auth.user)) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
 
   const catalogo = validarCatalogoNombre(req.nextUrl.searchParams.get('catalogo'));
   if (!catalogo) return invalid();
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  if (!getRecordsActor(auth.user)) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
+  if (!getRecordsAreaActor(auth.user)) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
 
   const body = await readRecordsFields(req, 'Revisa los datos del catálogo.');
   if (body instanceof NextResponse) return body;
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  const actor = getRecordsActor(auth.user);
+  const actor = getRecordsAreaActor(auth.user);
   if (!actor) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
   if (actor.role !== 'admin') return reply({ message: 'Solo un administrador resuelve el catálogo.' }, 403);
 

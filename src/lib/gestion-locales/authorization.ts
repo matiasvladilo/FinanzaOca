@@ -1,4 +1,5 @@
 import type { SessionUser } from '@/lib/auth';
+import { localesEntranARegistros } from '@/lib/area-navigation';
 
 const aliases = [
   ['pv', 'pv'],
@@ -32,6 +33,19 @@ export function getRecordsActor(user: SessionUser): RecordsActor | null {
 
   const branch = normalizeBranch(user.sucursal);
   return branch ? { username: user.username, role: 'local', branch } : null;
+}
+
+/**
+ * Igual que `getRecordsActor`, pero para las APIs del área de registros, que
+ * están detrás del candado temporal: mientras `localesEntranARegistros()` sea
+ * falso, solo admin pasa. Va aparte y no dentro de `getRecordsActor`
+ * porque ese también resuelve el alcance del análisis (/ventas, merma,
+ * Producción), que los locales sí pueden seguir consultando.
+ */
+export function getRecordsAreaActor(user: SessionUser): RecordsActor | null {
+  const actor = getRecordsActor(user);
+  if (!actor) return null;
+  return actor.role === 'admin' || localesEntranARegistros() ? actor : null;
 }
 
 /** Un alcance nulo permite listar todas las sucursales. Una escritura exige una sucursal concreta. */

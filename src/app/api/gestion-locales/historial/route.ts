@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
-import { getRecordsActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
+import { getRecordsAreaActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
 import { historyActions, historyModules, historyStates, HISTORY_PAGE_SIZE, type HistoryEvent } from '@/lib/gestion-locales/history-contract';
 import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
 import { recordsReply as reply } from '@/lib/gestion-locales/records-api';
@@ -16,7 +16,7 @@ const columns = 'id,modulo,registroId:registro_id,sucursal:branch,destino,accion
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  const user = getRecordsActor(auth.user);
+  const user = getRecordsAreaActor(auth.user);
   if (!user) return forbidden();
 
   const params = req.nextUrl.searchParams;
