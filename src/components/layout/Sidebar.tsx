@@ -8,7 +8,7 @@ import AreaSwitcher from './AreaSwitcher';
 import LogoutButton from './LogoutButton';
 import {
   LayoutDashboard, TrendingUp,
-  Trash2, Gauge, BarChart3, Factory, FileText,
+  Trash2, Gauge, BarChart3, Factory, FileText, Truck,
 } from 'lucide-react';
 
 const navItems = [
@@ -19,6 +19,7 @@ const navItems = [
   // que es donde estaban los mismos datos de ConectOca duplicados.
   { label: 'Merma',         href: '/merma',          icon: Trash2 },
   { label: 'Producción',    href: '/produccion',     icon: Factory },
+  { label: 'Distribuidora', href: '/distribuidora',  icon: Truck },
   // Eventos oculto del nav a propósito: la sección todavía no está desarrollada.
   // La ruta /eventos sigue viva, sólo no se linkea desde acá.
   { label: 'Informes',      href: '/informes',       icon: FileText },
@@ -126,6 +127,7 @@ export default function Sidebar({ user }: { user: Pick<SessionUser, 'username' |
                 'Factor Índice': 'Factor',
                 'Dashboard': 'Inicio',
                 'Producción': 'Produc.',
+                'Distribuidora': 'Distrib.',
               };
               return (
                 <Link

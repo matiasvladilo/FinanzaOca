@@ -17,7 +17,17 @@ vi.mock('@/lib/gestion-locales/analysis-store', () => ({
 vi.mock('server-only', () => ({}));
 
 import { GET } from './route';
-import { calcularVentasPorMes, fetchControlPan, fetchProduccionForReport } from './handler';
+// Las funciones puras viven en ./handler desde que la ruta quedó como
+// re-export: el test las importa de ahí, no de './route'.
+import {
+  calcularKpiVentas,
+  calcularRentabilidad,
+  calcularVentasExternasPorMes,
+  calcularVentasPorMes,
+  fetchControlPan,
+  fetchProduccionForReport,
+  prorratearGastoProduccion,
+} from './handler';
 import { getControlPanClient } from '@/lib/supabase-controlpan';
 import { getSupabaseClient } from '@/lib/supabase';
 import { requireAuth } from '@/lib/auth-api';
@@ -55,7 +65,9 @@ test('Producción preview cuenta una factura tipo INGRESO como costo y proveedor
   expect(result.headers.get('Cache-Control')).toBe('private, no-store');
   expect(await result.json()).toMatchObject({
     origenVentas: 'ficticio',
-    kpi: { totalCostos: 100000, totalMerma: 20000, totalVentas: 1180000, rentabilidad: 90 },
+    // totalVentas es solo la venta externa; el volumen (interna + externa)
+    // viaja aparte en volumenProducido, que es lo que miden los ratios.
+    kpi: { totalCostos: 100000, totalMerma: 20000, totalVentas: 80000, volumenProducido: 1180000, rentabilidad: 90 },
     gastosPorMes: [{ key: '2026-09', monto: 100000 }],
     topProveedoresProd: [{ nombre: 'Amasadora', monto: 150000 }],
   });
@@ -90,7 +102,8 @@ test('el informe de Producción atribuye una factura tipo INGRESO como costo de 
   const cutovers = { produccion: '2026-09-01', bilbao: '2026-09-01' };
 
   expect(await fetchProduccionForReport('2026-09-01', '2026-09-30', { session: 'sesion-admin', cutovers })).toMatchObject({
-    totalPedidos: 1, totalVentas: 1180000, gastos: 100000,
+    // Mismo criterio: totalVentas = venta externa; el volumen queda en ventasConectOca.
+    totalPedidos: 1, totalVentas: 80000, ventasConectOca: 1100000, gastos: 100000,
     porDia: [{ fecha: '2026-09-04', ventas: 1180000, gastos: 150000 }, { fecha: '2026-09-05', ventas: 0, gastos: -50000 }],
   });
 });
@@ -227,5 +240,119 @@ describe('fetchControlPan', () => {
     const resultado = await fetchControlPan(new Date(2025, 10, 1), new Date(2026, 9, 31));
 
     expect(resultado?.kpi.totalPagado).toBe(1500 * 100);
+  });
+});
+
+describe('calcularKpiVentas', () => {
+  // Valores de control reales de Noviembre 2026 verificados en el navegador.
+  const VENTAS_INTERNAS = 17_747_075;
+  const PAN_EXTERNO = 516_680;
+
+  test('totalVentas es solo la venta externa, nunca incluye la intercompañía', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.totalVentas).toBe(PAN_EXTERNO);
+  });
+
+  test('volumenProducido es la suma de la venta interna y la externa', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.volumenProducido).toBe(VENTAS_INTERNAS + PAN_EXTERNO);
+  });
+
+  test('ventasInternas se devuelve tal cual, sin mezclarse con los otros dos campos', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, PAN_EXTERNO);
+    expect(kpi.ventasInternas).toBe(VENTAS_INTERNAS);
+    // Los tres son distintos entre sí: si alguien intercambia dos campos en la
+    // respuesta del handler, al menos uno de estos asserts cae.
+    expect(kpi.ventasInternas).not.toBe(kpi.totalVentas);
+    expect(kpi.volumenProducido).not.toBe(kpi.totalVentas);
+    expect(kpi.volumenProducido).not.toBe(kpi.ventasInternas);
+  });
+
+  test('sin pan externo la venta real del grupo es cero aunque se haya producido', () => {
+    const kpi = calcularKpiVentas(VENTAS_INTERNAS, 0);
+    expect(kpi.totalVentas).toBe(0);
+    expect(kpi.volumenProducido).toBe(VENTAS_INTERNAS);
+  });
+});
+
+describe('calcularRentabilidad', () => {
+  test('se calcula sobre el volumen producido, no sobre la venta externa', () => {
+    const { volumenProducido } = calcularKpiVentas(17_747_075, 516_680);
+    // Gasto real de Noviembre 2026; sobre el volumen da ~38%, sobre la venta
+    // externa daría un número absurdamente negativo.
+    expect(calcularRentabilidad(volumenProducido, 11_315_023, 0)).toBe(38);
+  });
+
+  test('la merma entra como costo', () => {
+    expect(calcularRentabilidad(1000, 400, 100)).toBe(50);
+  });
+
+  test('sin volumen producido la rentabilidad es cero, no NaN ni Infinity', () => {
+    expect(calcularRentabilidad(0, 11_315_023, 0)).toBe(0);
+  });
+});
+
+describe('calcularVentasExternasPorMes', () => {
+  test('devuelve un punto por mes con pan externo, ordenado por mes', () => {
+    const resultado = calcularVentasExternasPorMes({ '2026-09': 517000, '2026-08': 430000 });
+    expect(resultado.map(v => v.key)).toEqual(['2026-08', '2026-09']);
+    expect(resultado.map(v => v.ventas)).toEqual([430000, 517000]);
+  });
+
+  test('cada punto trae la etiqueta de mes legible', () => {
+    const resultado = calcularVentasExternasPorMes({ '2026-09': 517000 });
+    expect(resultado[0].mes).toEqual(expect.any(String));
+    expect(resultado[0].mes.length).toBeGreaterThan(0);
+  });
+
+  test('sin pan externo no hay ventas', () => {
+    expect(calcularVentasExternasPorMes({})).toEqual([]);
+  });
+});
+
+describe('prorratearGastoProduccion', () => {
+  test('reparte el gasto en la misma proporción en que se repartió lo producido', () => {
+    // 10% de lo producido se vendió afuera → 10% del costo suma al grupo.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 100_000, 1_000_000);
+    expect(suma).toBe(100_000);
+    expect(referencial).toBe(900_000);
+  });
+
+  test('las dos partes siempre reconstruyen el gasto original', () => {
+    const { suma, referencial } = prorratearGastoProduccion(11_315_023, 516_680, 18_263_755);
+    expect(suma + referencial).toBeCloseTo(11_315_023, 6);
+    // Noviembre 2026: ~2,8% de la producción se vendió afuera
+    expect(Math.round(suma)).toBe(320_101);
+  });
+
+  test('sin venta externa no suma nada: todo el costo ya lo pagó el local', () => {
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 0, 1_000_000);
+    expect(suma).toBe(0);
+    expect(referencial).toBe(1_000_000);
+  });
+
+  test('si todo se vendió afuera, todo el costo suma', () => {
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 500_000, 500_000);
+    expect(suma).toBe(1_000_000);
+    expect(referencial).toBe(0);
+  });
+
+  test('sin volumen producido deja todo referencial en vez de inventar un reparto', () => {
+    // Período con facturas cargadas pero sin ventas: el criterio conservador
+    // es no sumar nada al total del grupo.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 0, 0);
+    expect(suma).toBe(0);
+    expect(referencial).toBe(1_000_000);
+  });
+
+  test('sin gasto no hay nada que repartir', () => {
+    expect(prorratearGastoProduccion(0, 500_000, 1_000_000)).toEqual({ suma: 0, referencial: 0 });
+  });
+
+  test('una venta externa mayor al volumen no puede hacer que suma supere el gasto', () => {
+    // Dato inconsistente (pan externo cargado sin su produccion): se acota a 1.
+    const { suma, referencial } = prorratearGastoProduccion(1_000_000, 900_000, 500_000);
+    expect(suma).toBe(1_000_000);
+    expect(referencial).toBe(0);
   });
 });

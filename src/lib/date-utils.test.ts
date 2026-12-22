@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { esMesActualChile, esMesFuturoChile, mesLocalDesdeInstante } from './date-utils';
+import { esMesActualChile, esMesFuturoChile, mesLocalDesdeInstante, modoGastosEfectivo } from './date-utils';
 
 describe('esMesActualChile', () => {
   test('devuelve true para el mes y año actuales (hora de Chile)', () => {
@@ -69,5 +69,43 @@ describe('mesLocalDesdeInstante', () => {
   test('input inválido o vacío devuelve string vacío', () => {
     expect(mesLocalDesdeInstante('')).toBe('');
     expect(mesLocalDesdeInstante('no-es-una-fecha')).toBe('');
+  });
+});
+
+describe('modoGastosEfectivo', () => {
+  // 11/12/2026 — el escenario real del bug: facturas ya cargadas con
+  // vencimiento en enero 2027 que no se veían en ninguna pantalla.
+  function enDiciembre2026<T>(fn: () => T): T {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    try { return fn(); } finally { vi.useRealTimers(); }
+  }
+
+  test('un mes futuro fuerza "total" aunque el toggle diga "hastaHoy"', () => {
+    enDiciembre2026(() => {
+      expect(modoGastosEfectivo('2027-01', 'hastaHoy')).toBe('total');
+      expect(modoGastosEfectivo('2027-01', 'total')).toBe('total');
+    });
+  });
+
+  test('el mes en curso respeta lo que eligió el usuario', () => {
+    enDiciembre2026(() => {
+      expect(modoGastosEfectivo('2026-12', 'total')).toBe('total');
+      expect(modoGastosEfectivo('2026-12', 'hastaHoy')).toBe('hastaHoy');
+    });
+  });
+
+  test('un mes cerrado siempre es "hastaHoy" — ya venció todo, da lo mismo', () => {
+    enDiciembre2026(() => {
+      expect(modoGastosEfectivo('2026-11', 'total')).toBe('hastaHoy');
+      expect(modoGastosEfectivo('2025-01', 'total')).toBe('hastaHoy');
+    });
+  });
+
+  test('sin mes de referencia (rango de días) cae en "hastaHoy"', () => {
+    enDiciembre2026(() => {
+      expect(modoGastosEfectivo('', 'total')).toBe('hastaHoy');
+      expect(modoGastosEfectivo('2026-12-11', 'total')).toBe('hastaHoy');
+    });
   });
 });

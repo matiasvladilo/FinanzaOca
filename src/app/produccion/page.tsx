@@ -13,6 +13,7 @@ import {
   Truck, Banknote, Scale, CircleDollarSign,
 } from 'lucide-react';
 import { MesPicker, defaultMesRange, mesKeyToLabel } from '@/components/ui/MesPicker';
+import { esMesActualChile, modoGastosEfectivo } from '@/lib/date-utils';
 import ProductosTab, { type ProductoAgregado, type ProductosPorDia } from '@/components/produccion/ProductosTab';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -41,7 +42,12 @@ interface ProduccionData {
   ok: boolean;
   origenVentas?: 'ficticio';
   kpi: {
+    /** Venta real del grupo: solo pan a clientes externos. */
     totalVentas: number;
+    /** Venta intercompañía a las sucursales, ya contada como costo de cada una. */
+    ventasInternas: number;
+    /** ventasInternas + totalVentas. Base de los ratios de esta página. */
+    volumenProducido: number;
     totalCostos: number;
     totalMerma:  number;
     rentabilidad: number;
@@ -60,7 +66,27 @@ interface ProduccionData {
   locales:       string[];
   mesDesde:      string;
   mesHasta:      string;
+  /**
+   * Misma vista que los campos planos de arriba pero SIN el corte "hasta hoy"
+   * que aplica /api/produccion-data: incluye las facturas ya cargadas cuyo
+   * vencimiento todavía no llegó. Es la única forma de ver el costo de un mes
+   * futuro — en los campos planos ese mes da $0 porque todas sus fechas son
+   * posteriores a hoy. Opcional: una respuesta cacheada vieja puede no traerlo.
+   */
+  finDeMes?: {
+    kpi: {
+      totalCostos: number;
+      rentabilidad: number;
+      costoVentaExterna: number;
+      costoReferencial: number;
+    };
+    gastosPorMes: { key: string; mes: string; monto: number }[];
+  };
   error?:        string;
+}
+
+function ssGet(key: string, fallback: string): string {
+  try { return sessionStorage.getItem(key) ?? fallback; } catch { return fallback; }
 }
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
@@ -167,6 +193,10 @@ function ProduccionContenido() {
 
   const [mesDesde,   setMesDesde]   = useState(_defDesde);
   const [mesHasta,   setMesHasta]   = useState(_defHasta);
+  // Toggle "Total / Hasta hoy", igual que en el dashboard. Arranca en 'total'
+  // y se recuerda por sesión. Sólo se ofrece sobre el mes en curso; para un
+  // mes futuro o uno ya cerrado el modo lo decide `modoEfectivo`, más abajo.
+  const [modoGastos, setModoGastos] = useState<'total' | 'hastaHoy'>('total');
   const [fechaDesde, setFechaDesde] = useState(_hoy.toISOString().slice(0, 10));
   const [fechaHasta, setFechaHasta] = useState(_hoy.toISOString().slice(0, 10));
   const [mesesDisponibles, setMesesDisponibles] = useState<string[]>([]);
@@ -224,6 +254,16 @@ function ProduccionContenido() {
     return () => document.removeEventListener('mousedown', handler);
   }, [dateOpen]);
 
+  // El toggle se lee en un efecto, no en el useState, para que el HTML del
+  // servidor y el del primer render del cliente coincidan (sessionStorage no
+  // existe en el servidor).
+  useEffect(() => {
+    setModoGastos(ssGet('prod_modoGastos', 'total') as 'total' | 'hastaHoy');
+  }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem('prod_modoGastos', modoGastos); } catch {}
+  }, [modoGastos]);
+
   // ── Fetch meses disponibles (una sola vez al montar) ──────────────────────
   useEffect(() => {
     fetch('/api/produccion-data?soloMeses=1')
@@ -256,29 +296,52 @@ function ProduccionContenido() {
       .finally(() => setLoading(false));
   }, [modoFiltro, mesDesde, mesHasta, fechaDesde, fechaHasta, local]);
 
+  // ── Variante activa de gastos (Total / Hasta hoy) ────────────────────────
+  // Los campos planos de la respuesta cortan el gasto en hoy, así que un mes
+  // cuyos vencimientos todavía no llegaron da $0 ahí. Decide `mesHasta`, el
+  // último mes del rango elegido; en modo "por fecha" no hay mes que mirar.
+  const modoEfectivo = modoGastosEfectivo(
+    modoFiltro === 'mes' ? mesHasta : '',
+    modoGastos,
+  );
+
   // ── Combinar meses para chart (ordenado por key YYYY-MM) ──────────────────
   const chartData = useMemo(() => {
     if (!data) return [];
+    const gastosPorMes = modoEfectivo === 'total'
+      ? (data.finDeMes?.gastosPorMes ?? data.gastosPorMes)
+      : data.gastosPorMes;
     const allKeys = new Set([
       ...data.ventasPorMes.map(v => v.key),
-      ...data.gastosPorMes.map(g => g.key),
+      ...gastosPorMes.map(g => g.key),
       ...data.mermasPorMes.map(m => m.key),
     ]);
     const ventasMap  = Object.fromEntries(data.ventasPorMes.map(v => [v.key, { ventas: v.ventas, mes: v.mes }]));
-    const gastosMap  = Object.fromEntries(data.gastosPorMes.map(g => [g.key, g.monto]));
+    const gastosMap  = Object.fromEntries(gastosPorMes.map(g => [g.key, g.monto]));
     const mermaMap   = Object.fromEntries(data.mermasPorMes.map(m => [m.key, m.monto]));
     return [...allKeys].sort().map(key => ({
-      mes: ventasMap[key]?.mes ?? data.gastosPorMes.find(g => g.key === key)?.mes ?? key,
+      mes: ventasMap[key]?.mes ?? gastosPorMes.find(g => g.key === key)?.mes ?? key,
       ventas: ventasMap[key]?.ventas ?? 0,
       costos: gastosMap[key] ?? 0,
       merma:  mermaMap[key]  ?? 0,
     }));
-  }, [data]);
+  }, [data, modoEfectivo]);
 
-  const kpi = data?.kpi;
+  // Los KPIs de costo y rentabilidad siguen el mismo modo. Si `finDeMes` no
+  // viene (respuesta cacheada de antes de que existiera el campo), se degrada
+  // al valor plano en vez de romper.
+  const kpi = useMemo(() => {
+    if (!data?.kpi) return undefined;
+    if (modoEfectivo !== 'total' || !data.finDeMes) return data.kpi;
+    return {
+      ...data.kpi,
+      totalCostos:  data.finDeMes.kpi.totalCostos,
+      rentabilidad: data.finDeMes.kpi.rentabilidad,
+    };
+  }, [data, modoEfectivo]);
 
   return (
-    <div className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6"
+    <main className="flex-1 min-h-screen p-3 sm:p-5 md:p-7 space-y-6"
       style={{ background: 'var(--bg)' }}>
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
@@ -354,6 +417,26 @@ function ProduccionContenido() {
             >Por fecha</button>
           </div>
 
+          {/* Toggle Total / Hasta hoy — sólo tiene sentido en modo mes y sobre
+              el mes en curso. En un mes futuro el modo ya está forzado a
+              'total' y en uno cerrado las dos vistas dan el mismo número.
+              Esta condición debe quedar idéntica a la de `modoEfectivo`. */}
+          {modoFiltro === 'mes' && esMesActualChile(mesHasta) && (
+            <button
+              onClick={() => setModoGastos(m => m === 'total' ? 'hastaHoy' : 'total')}
+              title={modoGastos === 'total'
+                ? 'Mostrando el mes completo, incluidas las facturas que vencen más adelante'
+                : 'Mostrando sólo las facturas vencidas hasta hoy'}
+              className="px-3 py-1.5 rounded-xl border text-[12px] font-semibold transition-colors"
+              style={{
+                background: modoGastos === 'total' ? 'var(--active-bg)' : 'var(--card)',
+                borderColor: 'var(--border)',
+                color: modoGastos === 'total' ? 'var(--active-text)' : 'var(--text-2)',
+              }}
+            >
+              {modoGastos === 'total' ? 'Total' : 'Hasta hoy'}
+            </button>
+          )}
 
           {/* Local */}
           {data?.locales && data.locales.length > 1 && (
@@ -417,12 +500,27 @@ function ProduccionContenido() {
       {tab === 'resumen' && (
       <>
       {/* ── KPI Cards ────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        {/* Total producido = lo que Producción le vendió a las sucursales (que
+            ellas anotan como el proveedor "Panadería y Pastelería") + el pan
+            externo. Es el mismo `volumenProducido` que ya alimenta todos los
+            ratios de abajo, así que acá solo se muestra, no se recalcula.
+            No suma al total del grupo: la parte interna es intercompañía. */}
         <KPICard
-          label="Ventas totales"
+          label="Producción total"
+          value={kpi ? fmt(kpi.volumenProducido) : '—'}
+          sub={kpi
+            ? `Interna ${fmt(kpi.ventasInternas)} (Panadería y Pastelería en las sucursales) + externa ${fmt(kpi.totalVentas)}`
+            : undefined}
+          icon={Factory}
+          color="bg-indigo-500"
+          loading={loading}
+        />
+        <KPICard
+          label="Ventas externas"
           value={kpi ? fmt(kpi.totalVentas) : '—'}
           sub={kpi
-            ? `ConectOca ${fmt(kpi.totalVentas - (data?.controlPan?.kpi.totalDeudaGenerada ?? 0))} + Pan externo ${fmt(data?.controlPan?.kpi.totalDeudaGenerada ?? 0)}`
+            ? `Única venta real. ConectOca ${fmt(kpi.ventasInternas)} es venta interna: ya la cuenta cada sucursal como costo`
             : undefined}
           icon={TrendingUp}
           color="bg-blue-500"
@@ -431,8 +529,8 @@ function ProduccionContenido() {
         <KPICard
           label="Costos / Insumos"
           value={kpi ? fmt(kpi.totalCostos) : '—'}
-          sub={kpi && kpi.totalVentas > 0
-            ? `${Math.round((kpi.totalCostos / kpi.totalVentas) * 100)}% de ventas`
+          sub={kpi && kpi.volumenProducido > 0
+            ? `${Math.round((kpi.totalCostos / kpi.volumenProducido) * 100)}% del volumen producido`
             : undefined}
           icon={DollarSign}
           color="bg-orange-500"
@@ -441,8 +539,8 @@ function ProduccionContenido() {
         <KPICard
           label="Merma"
           value={kpi ? fmt(kpi.totalMerma) : '—'}
-          sub={kpi && kpi.totalVentas > 0
-            ? `${((kpi.totalMerma / kpi.totalVentas) * 100).toFixed(1)}% de ventas`
+          sub={kpi && kpi.volumenProducido > 0
+            ? `${((kpi.totalMerma / kpi.volumenProducido) * 100).toFixed(1)}% del volumen producido`
             : undefined}
           icon={AlertTriangle}
           color="bg-red-500"
@@ -451,7 +549,7 @@ function ProduccionContenido() {
         <KPICard
           label="Rentabilidad"
           value={kpi ? `${kpi.rentabilidad}%` : '—'}
-          sub="(Ventas - Costos - Merma) / Ventas"
+          sub="(Volumen producido - Costos - Merma) / Volumen producido"
           icon={kpi && kpi.rentabilidad >= 0 ? TrendingUp : TrendingDown}
           color={kpi && kpi.rentabilidad >= 20 ? 'bg-emerald-500' : kpi && kpi.rentabilidad >= 0 ? 'bg-yellow-500' : 'bg-red-500'}
           loading={loading}
@@ -462,7 +560,7 @@ function ProduccionContenido() {
       <div className="rounded-2xl border p-5"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
         <h2 className="text-[14px] font-semibold mb-4" style={{ color: 'var(--text)' }}>
-          Evolución mensual — Ventas vs Costos vs Merma
+          Evolución mensual — Volumen producido vs Costos vs Merma
         </h2>
         {loading
           ? <div className="h-56 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
@@ -477,7 +575,7 @@ function ProduccionContenido() {
                   <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--hover)', radius: 6 }} />
                   <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: '11px', paddingTop: '14px' }}
                     formatter={(v) => <span style={{ color: 'var(--chart-axis)' }}>{v}</span>} />
-                  <Bar dataKey="ventas" name="Ventas"  fill="#3B82F6" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="ventas" name="Volumen producido" fill="#3B82F6" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="costos" name="Costos"  fill="#F97316" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="merma"  name="Merma"   fill="#EF4444" radius={[6, 6, 0, 0]} />
                 </BarChart>
@@ -492,7 +590,10 @@ function ProduccionContenido() {
         <div className="rounded-2xl border p-5"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
           <h2 className="text-[14px] font-semibold mb-4" style={{ color: 'var(--text)' }}>
-            Ventas por área de producción
+            {/* "Volumen", no "ventas": porArea.ingresos sale de los ítems de
+                ConectOca, o sea incluye la venta intercompañía a las
+                sucursales. Mismo criterio que el gráfico mensual. */}
+            Volumen por área de producción
           </h2>
           {loading
             ? <div className="h-44 rounded-xl animate-pulse" style={{ background: 'var(--border)' }} />
@@ -841,13 +942,13 @@ function ProduccionContenido() {
           productos={data?.productos ?? []}
           productosPorDia={data?.productosPorDia ?? {}}
           totalUnidades={kpi?.totalUnidades ?? 0}
-          totalVentas={kpi?.totalVentas ?? 0}
+          totalVentas={kpi?.volumenProducido ?? 0}
           totalPedidos={kpi?.totalPedidos ?? 0}
           periodoLabel={periodoLabel}
           agruparPorMes={modoFiltro === 'mes'}
           cargando={loading}
         />
       )}
-    </div>
+    </main>
   );
 }

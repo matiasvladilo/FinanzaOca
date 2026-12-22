@@ -293,7 +293,14 @@ function addProductionToMetrics(metrics: PeriodMetrics, production: ProduccionRe
     transacciones: production.totalPedidos,
   };
   metrics.ventas += production.totalVentas;
-  metrics.gastos += production.gastos;
+  // La VENTA de Producción suma — es la externa, plata que entró de afuera.
+  // Su GASTO no: lo que produce ya lo pagó el local al comprárselo (proveedor
+  // "Panadería y Pastelería" en sus Facturas), así que sumarlo contaría el
+  // mismo costo dos veces. Queda en porSucursal como referencia, igual que en
+  // el dashboard. La excepción es el informe de preview acotado a Producción:
+  // ahí no hay facturas de locales con las que duplicar, y sin su gasto el
+  // informe mostraría ventas sin costo.
+  if (preview) metrics.gastos += production.gastos;
   metrics.margen = metrics.ventas - metrics.gastos;
   metrics.margenPct = metrics.ventas > 0 ? (metrics.margen / metrics.ventas) * 100 : 0;
 

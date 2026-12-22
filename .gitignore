@@ -32,3 +32,8 @@ tsconfig.tsbuildinfo
 
 # Worktrees locales de desarrollo
 .worktrees/
+
+# Clon de la herramienta codex-security: repo aparte con su propio .git
+codex-security/
+# Bundles empaquetados de skills (ZIP): artefactos, no fuente
+*.skill

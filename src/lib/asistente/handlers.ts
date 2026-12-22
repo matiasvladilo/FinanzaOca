@@ -46,12 +46,26 @@ async function buscarMerma(input: Record<string, unknown>) {
     porMes[r.mesKey] = (porMes[r.mesKey] ?? 0) + r.monto;
   }
 
+  // Además de los agregados, mandamos el detalle fila por fila (como lo ve
+  // el usuario en la planilla de MERMA) para que el asistente pueda listar
+  // los movimientos uno por uno cuando se lo pidan, no solo el total — ver
+  // feedback: el total ya coincidía con la planilla pero faltaba el detalle
+  // y el usuario tenía que ir a abrir el Excel igual. filtrados ya viene
+  // ordenado por fecha descendente (fetchMermaHistoricoCompleto), así que
+  // slice(0, MAX_DETALLE) son los movimientos más recientes.
+  const MAX_DETALLE = 200;
+  const registrosDetalle = filtrados.slice(0, MAX_DETALLE).map(r => ({
+    fecha: r.fecha, producto: r.producto, tipo: r.tipo, monto: r.monto, local: r.local, mes: r.mesKey,
+  }));
+
   return {
     total,
     registros: filtrados.length,
     porProducto,
     porLocal,
     porMes,
+    registrosDetalle,
+    detalleTruncado: filtrados.length > MAX_DETALLE,
   };
 }
 

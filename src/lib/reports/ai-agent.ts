@@ -10,6 +10,7 @@ import 'server-only';
 
 import Anthropic from '@anthropic-ai/sdk';
 import { ComparisonMetrics, Insight, AIAnalysis, ReportFilters } from './types';
+import { esGastoReferencial } from './unidades-referenciales';
 
 // ── Helpers de formateo ───────────────────────────────────────────────────────
 
@@ -35,7 +36,12 @@ function buildPrompt(
   const sucursalesLines = Object.entries(current.porSucursal)
     .sort(([, a], [, b]) => b.ventas - a.ventas)
     .map(([nombre, data]) =>
-      `  - ${nombre}: ventas $${fmt(data.ventas)}, gastos $${fmt(data.gastos)}, margen $${fmt(data.margen)} (${data.transacciones} cierres)`,
+      // Unidades referenciales (Producción): el gasto es de insumos de todo lo
+      // producido y no suma al gasto del grupo, mientras la venta informada es
+      // sólo la externa. Sin la marca, el modelo lee el margen como una alarma.
+      esGastoReferencial(nombre)
+        ? `  - ${nombre} (UNIDAD INTERCOMPAÑÍA — referencial, NO es una alarma): venta externa $${fmt(data.ventas)}, gasto de insumos $${fmt(data.gastos)} (no suma al gasto del grupo; corresponde a todo el volumen producido, así que margen e índice 60 no aplican)`
+        : `  - ${nombre}: ventas $${fmt(data.ventas)}, gastos $${fmt(data.gastos)}, margen $${fmt(data.margen)} (${data.transacciones} cierres)`,
     )
     .join('\n');
 

@@ -1101,16 +1101,10 @@ export default function MermaPage() {
                   </div>
                   <p className="text-[13px] font-semibold text-gray-800 mb-1.5">{r.producto}</p>
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-gray-500">{r.categoria}</span>
-                      <span className={clsx('text-[11px] font-semibold px-2 py-0.5 rounded-full', TIPO_BADGE_COLORS[categoriasActivas.findIndex(c => c.nombre === r.motivo) % TIPO_BADGE_COLORS.length] ?? 'bg-gray-100 text-gray-600')}>
-                        {r.motivo}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-gray-500">{r.cantidad}u</span>
-                      <span className="text-[12px] font-bold text-gray-800">${r.costo.toLocaleString('es-CL')}</span>
-                    </div>
+                    <span className={clsx('text-[11px] font-semibold px-2 py-0.5 rounded-full', TIPO_BADGE_COLORS[categoriasActivas.findIndex(c => c.nombre === r.motivo) % TIPO_BADGE_COLORS.length] ?? 'bg-gray-100 text-gray-600')}>
+                      {r.motivo}
+                    </span>
+                    <span className="text-[12px] font-bold text-gray-800">${r.costo.toLocaleString('es-CL')}</span>
                   </div>
                 </div>
               ))
@@ -1121,10 +1115,10 @@ export default function MermaPage() {
           <div className="hidden sm:block overflow-x-auto">
             <div className={clsx(
               'pb-3 border-b border-gray-100 grid gap-3',
-              localesDisponibles.length > 1 ? 'grid-cols-7' : 'grid-cols-6'
+              localesDisponibles.length > 1 ? 'grid-cols-5' : 'grid-cols-4'
             )}>
-              {['Timestamp', 'Producto', 'Categoría', ...(localesDisponibles.length > 1 ? ['Local'] : []), 'Cantidad', 'Motivo', 'Costo Est.'].map((col) => (
-                <p key={col} className="text-[10px] font-bold tracking-widest text-gray-400 uppercase">
+              {['Fecha', 'Producto', ...(localesDisponibles.length > 1 ? ['Local'] : []), 'Tipo', 'Monto'].map((col, i, arr) => (
+                <p key={col} className={clsx('text-[10px] font-bold tracking-widest text-gray-400 uppercase', i === arr.length - 1 && 'text-right')}>
                   {col}
                 </p>
               ))}
@@ -1132,8 +1126,8 @@ export default function MermaPage() {
             <div className="divide-y divide-gray-50">
               {loadingSheet ? (
                 [1,2,3,4].map(i => (
-                  <div key={i} className={clsx('py-3.5 grid gap-3 animate-pulse', localesDisponibles.length > 1 ? 'grid-cols-7' : 'grid-cols-6')}>
-                    {Array.from({ length: localesDisponibles.length > 1 ? 7 : 6 }).map((_, j) => (
+                  <div key={i} className={clsx('py-3.5 grid gap-3 animate-pulse', localesDisponibles.length > 1 ? 'grid-cols-5' : 'grid-cols-4')}>
+                    {Array.from({ length: localesDisponibles.length > 1 ? 5 : 4 }).map((_, j) => (
                       <div key={j} className="h-3 bg-gray-100 rounded" />
                     ))}
                   </div>
@@ -1146,19 +1140,17 @@ export default function MermaPage() {
                 registrosVisibles.map((r) => (
                   <div key={r.id} className={clsx(
                     'py-3.5 items-center hover:bg-gray-50/50 rounded-lg transition-colors grid gap-3',
-                    localesDisponibles.length > 1 ? 'grid-cols-7' : 'grid-cols-6'
+                    localesDisponibles.length > 1 ? 'grid-cols-5' : 'grid-cols-4'
                   )}>
                     <p className="text-[12px] text-gray-400">{r.timestamp}</p>
                     <p className="text-[12px] font-semibold text-gray-800">{r.producto}</p>
-                    <p className="text-[12px] text-gray-600">{r.categoria}</p>
                     {localesDisponibles.length > 1 && (
                       <p className="text-[12px] text-gray-500">{r.local || '—'}</p>
                     )}
-                    <p className="text-[12px] font-semibold text-gray-700">{r.cantidad} u</p>
                     <span className={clsx('text-[11px] font-semibold px-2.5 py-1 rounded-full w-fit', TIPO_BADGE_COLORS[categoriasActivas.findIndex(c => c.nombre === r.motivo) % TIPO_BADGE_COLORS.length] ?? 'bg-gray-100 text-gray-600')}>
                       {r.motivo}
                     </span>
-                    <p className="text-[12px] font-bold text-gray-800">${r.costo.toLocaleString('es-CL')}</p>
+                    <p className="text-[12px] font-bold text-gray-800 text-right">${r.costo.toLocaleString('es-CL')}</p>
                   </div>
                 ))
               )}

@@ -120,7 +120,10 @@ test('el informe histórico conserva sus métricas de cierres y las fuentes exis
   expect(response.status).toBe(200);
   const body = await response.json();
   expect(body).not.toHaveProperty('vistaPrevia');
-  expect(body.current).toMatchObject({ ventas: 1100000, gastos: 350000, transacciones: 1, ticketPromedio: 980000,
+  // El gasto de Producción no suma al total del grupo: el local ya lo anotó
+  // como "Panadería y Pastelería" en sus Facturas. Por eso 300000 (solo Bilbao)
+  // y no 350000. Su venta externa sí suma, y por eso ventas sigue en 1100000.
+  expect(body.current).toMatchObject({ ventas: 1100000, gastos: 300000, transacciones: 1, ticketPromedio: 980000,
     porDia: [{ fecha: '2026-09-04', ventas: 980000, gastos: 300000 }],
     porSucursal: { 'Producción': { transacciones: 1 } },
   });

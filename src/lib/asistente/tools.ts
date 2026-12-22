@@ -13,7 +13,7 @@ const FECHA_DESC = 'Formato YYYY-MM-DD.';
 export const ASISTENTE_TOOLS: Tool[] = [
   {
     name: 'obtener_informe_periodo',
-    description: 'KPIs completos de un período: ventas, gastos, margen, índice 60, desglose por sucursal, top proveedores y alertas automáticas. Es la herramienta principal para preguntas generales de un rango de fechas.',
+    description: 'KPIs completos de un período: ventas, gastos, margen, índice 60, desglose por sucursal, top proveedores y alertas automáticas. Es la herramienta principal para preguntas generales de un rango de fechas. OJO con el desglose "porSucursal": incluye una fila "Producción" cuyos gastos son REFERENCIALES — no están sumados en los campos "ventas"/"gastos"/"margen" del período, porque son insumos intercompañía que las sucursales ya pagan al comprarle el pan. Para el total del grupo usá siempre los campos "ventas" y "gastos" tal como vienen; NUNCA sumes las filas de porSucursal para recalcularlos, porque daría un gasto más alto que el real. Por el mismo motivo, el margen y el índice 60 de la fila Producción no tienen significado: no los calcules ni los comentes (su venta es solo la externa y su gasto es de todo lo producido).',
     input_schema: {
       type: 'object',
       properties: {
@@ -26,7 +26,7 @@ export const ASISTENTE_TOOLS: Tool[] = [
   },
   {
     name: 'buscar_merma',
-    description: 'Busca en TODO el histórico de merma (no solo un período corto) filtrando por producto, tipo, local y/o rango de meses. Usar para preguntas de merma de un producto específico, o para comparar merma entre meses distintos.',
+    description: 'Busca en TODO el histórico de merma (no solo un período corto) filtrando por producto, tipo, local y/o rango de meses. Usar para preguntas de merma de un producto específico, o para comparar merma entre meses distintos. Además de los totales agregados (porProducto, porLocal, porMes), el resultado trae registrosDetalle: la lista de movimientos individuales (fecha, producto, tipo, monto, local) tal como están en la planilla, más recientes primero — usala cuando pidan el detalle o quieran ver los movimientos uno por uno, no solo el total.',
     input_schema: {
       type: 'object',
       properties: {
@@ -91,7 +91,7 @@ export const ASISTENTE_TOOLS: Tool[] = [
   },
   {
     name: 'obtener_produccion',
-    description: 'Totales de Producción (el área de ConectOca, no una de las 4 sucursales) en un período: ventas, gastos/costos, pedidos, deuda pendiente y top productos. Usar para preguntas de "cuánto vendió/gastó Producción" — es la fuente directa; no confundir con obtener_distribuidora (compras a proveedores externos) ni con buscar_producto_venta (un producto puntual).',
+    description: 'Totales de Producción (el área de ConectOca, no una de las 4 sucursales) en un período: ventas, gastos/costos, pedidos, deuda pendiente y top productos. Usar para preguntas de "cuánto vendió/gastó Producción" — es la fuente directa; no confundir con obtener_distribuidora (compras a proveedores externos) ni con buscar_producto_venta (un producto puntual). OJO con los tres campos de venta: "totalVentas" es la venta REAL de Producción y vale lo mismo que "panExterno" (pan a clientes externos) — es el número que hay que dar si preguntan cuánto vendió Producción. "ventasConectOca" es lo que Producción le vende a las propias sucursales: NO es venta del grupo, cada sucursal ya la registra como costo propio, así que sumarla la duplicaría; mencionala solo como volumen producido o venta interna si viene al caso. Su "gastos" tampoco suma al gasto del grupo: es referencial, ya contado en las Facturas del local.',
     input_schema: {
       type: 'object',
       properties: {
