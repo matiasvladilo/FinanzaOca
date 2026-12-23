@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth-api';
 import { getRecordsAreaActor, resolveRecordsBranch } from '@/lib/gestion-locales/authorization';
 import { historyActions, historyModules, historyStates, HISTORY_PAGE_SIZE, type HistoryEvent } from '@/lib/gestion-locales/history-contract';
 import { isCalendarDate } from '@/lib/gestion-locales/invoice-input';
-import { recordsReply as reply } from '@/lib/gestion-locales/records-api';
+import { recordsReply as reply, recordsUuid } from '@/lib/gestion-locales/records-api';
 import { openRecordsRelay, RecordsStoreError } from '@/lib/gestion-locales/records-staging';
 import { SESSION_COOKIE } from '@/lib/session-cookies';
 
@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
   if (!scope.ok) return scope.reason === 'outside-scope' ? forbidden() : invalid();
 
   const modulo = params.get('modulo');
+  const registro = params.get('registro');
   const estado = params.get('estado');
   const accion = params.get('accion');
   const actor = params.get('actor')?.trim();
@@ -33,6 +34,7 @@ export async function GET(req: NextRequest) {
 
   if (modulo === 'periodos' && user.role !== 'admin') return forbidden();
   if ((modulo !== null && !Object.hasOwn(historyModules, modulo))
+    || (registro !== null && !recordsUuid.test(registro))
     || (estado !== null && !Object.hasOwn(historyStates, estado))
     || (accion !== null && !Object.hasOwn(historyActions, accion))
     || (actor && ([...actor].length > 100 || /[\p{Cc}]/u.test(actor)))
@@ -45,6 +47,7 @@ export async function GET(req: NextRequest) {
   });
   if (scope.branch) query.set('or', `(branch.eq.${scope.branch},destino.eq.${scope.branch})`);
   if (modulo) query.set('modulo', 'eq.' + modulo);
+  if (registro) query.set('registro_id', 'eq.' + registro.toLowerCase());
   if (estado) query.set('estado', 'eq.' + estado);
   if (accion) query.set('event_type', 'eq.' + accion);
   if (actor) query.set('actor', 'eq.' + actor);

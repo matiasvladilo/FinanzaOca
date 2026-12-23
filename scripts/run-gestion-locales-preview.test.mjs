@@ -167,6 +167,7 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['GET', '/facturas/historial?limit=100', '/rest/v1/gestion_locales_factura_events?limit=100'],
     ['GET', '/facturas/periodos', '/rest/v1/gestion_locales_periodos'],
     ['POST', '/facturas/accion', '/rest/v1/rpc/gestion_locales_factura_accion'],
+    ['POST', '/facturas/consolidar', '/rest/v1/rpc/gestion_locales_factura_consolidar'],
     ['POST', '/facturas/periodo', '/rest/v1/rpc/gestion_locales_periodo_cambiar'],
     ['GET', '/traspasos', '/rest/v1/gestion_locales_traspasos'],
     ['GET', '/traspasos/historial', '/rest/v1/gestion_locales_traspaso_events'],
@@ -285,12 +286,15 @@ test('CLI rejects arbitrary arguments before starting a listener', () => {
   assert.doesNotMatch(result.stderr, /arbitrary-command/);
 });
 
-test('reaches the catalog table and its two actions', async () => {
+test('reaches the catalog table and its actions', async () => {
   // La tabla de rutas no alcanza: hay una expresión regular de prefijos
   // permitidos que corre antes, y olvidarla deja la ruta en 404.
   for (const [url, method, recurso] of [
     ['/catalogos?select=*&catalogo=eq.proveedor', 'GET', 'gestion_locales_catalogos'],
     ['/catalogos/crear', 'POST', 'rpc/gestion_locales_catalogo_crear'],
+    ['/catalogos/guardar', 'POST', 'rpc/gestion_locales_catalogo_guardar'],
+    ['/catalogos/disponibilidad', 'POST', 'rpc/gestion_locales_catalogo_disponibilidad'],
+    ['/catalogos/eliminar', 'POST', 'rpc/gestion_locales_catalogo_eliminar'],
     ['/catalogos/resolver', 'POST', 'rpc/gestion_locales_catalogo_resolver'],
     ['/catalogos/tipo', 'POST', 'rpc/gestion_locales_catalogo_asignar_tipo'],
   ]) {

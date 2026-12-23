@@ -14,7 +14,11 @@ export const CATALOGO_ETIQUETAS: Record<CatalogoNombre, string> = {
   producto_merma: 'Productos de merma',
 };
 
-export type CatalogoEstado = 'pendiente' | 'aprobado' | 'descartado';
+export type CatalogoEstado = 'pendiente' | 'aprobado' | 'inactivo' | 'descartado';
+
+export function catalogoAdmiteDesactivacion(catalogo: CatalogoNombre) {
+  return catalogo === 'proveedor' || catalogo === 'producto_merma';
+}
 
 export type CatalogoEntrada = {
   id: string;

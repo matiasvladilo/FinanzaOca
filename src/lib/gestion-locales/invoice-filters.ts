@@ -1,5 +1,5 @@
 import { INVOICE_COLUMNS, INVOICE_PAGE_SIZE } from './invoice-contract';
-import { isCalendarDate } from './invoice-input';
+import { INVOICE_TEXT_LIMITS, isCalendarDate } from './invoice-input';
 
 export type InvoiceDateField = 'vencimiento' | 'ingreso';
 
@@ -9,6 +9,7 @@ export type InvoiceFilters = {
   hasta: string | null;
   numero: string | null;
   monto: number | null;
+  proveedor: string | null;
 };
 
 /** Los folios reales son alfanuméricos con separadores. Se dejan fuera los
@@ -17,6 +18,12 @@ export type InvoiceFilters = {
 export const INVOICE_NUMERO_PATTERN = /^[A-Za-z0-9./-]{1,100}$/;
 /** Mismo techo que el CHECK de total_factura. */
 export const MAX_INVOICE_MONTO = 9007199254740991;
+
+/** imatch busca una subcadena sin distinguir mayúsculas. Los signos que
+ *  tienen significado en una expresión regular se buscan literalmente. */
+export function literalSubstringFilter(value: string) {
+  return 'imatch.' + value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+}
 
 function optional(params: URLSearchParams, key: string) {
   const value = params.get(key);
@@ -38,6 +45,9 @@ export function parseInvoiceFilters(params: URLSearchParams): InvoiceFilters | n
   const numero = optional(params, 'numero');
   if (numero !== null && !INVOICE_NUMERO_PATTERN.test(numero)) return null;
 
+  const proveedor = optional(params, 'proveedor');
+  if (proveedor !== null && ([...proveedor].length > INVOICE_TEXT_LIMITS.proveedor || /\p{Cc}/u.test(proveedor))) return null;
+
   const rawMonto = optional(params, 'monto');
   let monto: number | null = null;
   if (rawMonto !== null) {
@@ -46,7 +56,7 @@ export function parseInvoiceFilters(params: URLSearchParams): InvoiceFilters | n
     if (!Number.isSafeInteger(monto) || monto > MAX_INVOICE_MONTO) return null;
   }
 
-  return { dateField: rawField, desde, hasta, numero, monto };
+  return { dateField: rawField, desde, hasta, numero, monto, proveedor };
 }
 
 /** Arma la consulta del listado. Vive acá y no en invoice-store porque ese
@@ -72,6 +82,7 @@ export function invoiceListQuery(
     if (filters.hasta) query.append(columna, 'lte.' + filters.hasta);
     if (filters.numero) query.set('numero_factura', `ilike.*${filters.numero}*`);
     if (filters.monto !== null) query.set('total_factura', 'eq.' + filters.monto);
+    if (filters.proveedor) query.set('proveedor', literalSubstringFilter(filters.proveedor));
   }
   return query;
 }

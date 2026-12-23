@@ -9,7 +9,7 @@ import {
   type TransferInvoiceSummary, type TransferRecord, type TransferSnapshot,
 } from './transfer-contract';
 
-const columns = [
+export const TRANSFER_COLUMNS = [
   'id', 'tipo', 'origen', 'destino', 'monto', 'fechaImputacion:fecha_imputacion', 'facturaId:factura_id', 'observacion',
   'estado', 'creadoPor:created_by', 'confirmadoPor:confirmed_by', 'creadoEn:created_at', 'confirmadoEn:confirmed_at',
   'actualizadoEn:updated_at', 'revision',
@@ -40,7 +40,7 @@ export async function openTransferStore(session: string | undefined) {
   return {
     list(branch: RecordsBranch | null, page: number, pendingIncoming = false) {
       const query = new URLSearchParams({
-        select: columns, order: pendingIncoming ? 'created_at.desc,id.desc' : 'fecha_imputacion.desc,created_at.desc,id.desc',
+        select: TRANSFER_COLUMNS, order: pendingIncoming ? 'created_at.desc,id.desc' : 'fecha_imputacion.desc,created_at.desc,id.desc',
         limit: String(TRANSFER_PAGE_SIZE + 1), offset: String((page - 1) * TRANSFER_PAGE_SIZE),
       });
       if (pendingIncoming) {
@@ -51,7 +51,7 @@ export async function openTransferStore(session: string | undefined) {
       return readRows<TransferRecord>('', filterParticipant(query, branch));
     },
     async get(id: string, branch: RecordsBranch | null) {
-      const query = new URLSearchParams({ select: columns, id: 'eq.' + id, limit: '1' });
+      const query = new URLSearchParams({ select: TRANSFER_COLUMNS, id: 'eq.' + id, limit: '1' });
       const [current] = await readRows<TransferRecord>('', filterParticipant(query, branch));
       return current ?? null;
     },

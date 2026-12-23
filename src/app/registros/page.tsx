@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, Store, Tags, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, ShieldCheck, Store, Tags, Trash2 } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import LogoutButton from '@/components/layout/LogoutButton';
 import { getSucursalConfig } from '@/config/sucursales';
@@ -15,14 +15,12 @@ const modules = [
   { id: 'historial', title: 'Historial', icon: History, description: 'Consulta los cambios, motivos y usuarios que los registraron.' },
 ];
 
-/** Solo para administradores: la página de catálogos no muestra el panel a
- *  un perfil local, así que ofrecerle el acceso sería un camino sin salida. */
-const adminModules = [
-  { id: 'catalogos', title: 'Catálogos', icon: Tags, description: 'Aprueba, descarta o fusiona los valores que proponen los locales.' },
-];
+const administration = { id: 'administracion', title: 'Panel de administración', icon: ShieldCheck, description: 'Revisa solicitudes y gestiona los registros de todas las sucursales.' };
+const catalogs = { id: 'catalogos', title: 'Catálogos', icon: Tags, description: 'Aprueba, descarta o fusiona los valores que proponen los locales.' };
 
 export default async function RegistrosPage() {
   const user = await requireAreaSession();
+  const links = user.role === 'admin' ? [administration, ...modules, catalogs] : modules;
   const branch = user.role === 'local' ? user.sucursal?.trim() : undefined;
   const scope = branch ? getSucursalConfig(branch).label ?? branch : 'Todas las sucursales';
 
@@ -39,7 +37,7 @@ export default async function RegistrosPage() {
           {branch ? `Sucursal asignada: ${scope}` : scope}
         </p>
         <ul className="space-y-4">
-          {[...modules, ...(user.role === 'admin' ? adminModules : [])].map(({ id, title, description, icon: Icon }) => (
+          {links.map(({ id, title, description, icon: Icon }) => (
             <li key={id}>
               <Link
                 href={`/registros/${id}`}

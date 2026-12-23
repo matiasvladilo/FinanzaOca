@@ -7,6 +7,7 @@ import { CASH_API_PATH } from '@/lib/gestion-locales/cash-contract';
 import { HISTORY_API_PATH } from '@/lib/gestion-locales/history-contract';
 import { CATALOGO_API_PATH } from '@/lib/gestion-locales/catalogo-contract';
 import { MERMA_API_PATH } from '@/lib/gestion-locales/merma-contract';
+import { ADMIN_API_PATH, ADMIN_CONSOLIDATE_PATH } from '@/lib/gestion-locales/admin-contract';
 import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
@@ -22,7 +23,10 @@ const PUBLIC_PATHS = [
   '/api/informes/send-email',
   '/api/informes/ai-analysis',
 ];
-const RECORD_APIS = new Set([INVOICE_API_PATH, TRANSFER_API_PATH, CASH_API_PATH, HISTORY_API_PATH, MERMA_API_PATH, CATALOGO_API_PATH]);
+const RECORD_APIS = new Set([
+  INVOICE_API_PATH, TRANSFER_API_PATH, CASH_API_PATH, HISTORY_API_PATH, MERMA_API_PATH, CATALOGO_API_PATH, ADMIN_API_PATH,
+  ADMIN_CONSOLIDATE_PATH,
+]);
 
 /** Redirige a /login limpiando las dos cookies de sesión. */
 function toLogin(req: NextRequest) {

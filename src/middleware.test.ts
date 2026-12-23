@@ -50,6 +50,12 @@ describe('navegación entre áreas', () => {
     expect((await request('/produccion', production)).headers.get('location')).toBeNull();
   });
 
+  test('deja que la API del panel devuelva sus propios errores de autorización JSON', async () => {
+    const path = '/api/gestion-locales/administracion';
+    expect((await request(path)).headers.get('location')).toBeNull();
+    expect((await request(path, local)).headers.get('location')).toBeNull();
+  });
+
   test('la cookie de interfaz no concede acceso a las áreas', async () => {
     const req = new NextRequest(new URL('/registros', origin));
     req.cookies.set(SESSION_COOKIE, (await signSession(legacy))!);

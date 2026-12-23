@@ -8,7 +8,7 @@ function parse(query: string) {
 describe('parseInvoiceFilters', () => {
   test('sin parámetros devuelve filtros vacíos sobre el vencimiento', () => {
     expect(parse('')).toEqual({
-      dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null,
+      dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null, proveedor: null,
     });
   });
 
@@ -70,10 +70,20 @@ describe('parseInvoiceFilters', () => {
   test('ignora los filtros vacíos en vez de rechazarlos', () => {
     expect(parse('numero=&monto=&desde=')).toMatchObject({ numero: null, monto: null, desde: null });
   });
+
+  test('acepta nombres de proveedor con tildes y signos y recorta espacios', () => {
+    const proveedor = 'Panadería (Sur), Ltda. & Cía.';
+    expect(parse('proveedor=' + encodeURIComponent(`  ${proveedor}  `))).toMatchObject({ proveedor });
+  });
+
+  test('rechaza un proveedor demasiado largo o con caracteres de control', () => {
+    expect(parse('proveedor=' + 'A'.repeat(241))).toBeNull();
+    expect(parse('proveedor=A%00B')).toBeNull();
+  });
 });
 
 const sinFiltros: InvoiceFilters = {
-  dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null,
+  dateField: 'vencimiento', desde: null, hasta: null, numero: null, monto: null, proveedor: null,
 };
 
 describe('invoiceListQuery', () => {
@@ -106,9 +116,10 @@ describe('invoiceListQuery', () => {
   });
 
   test('los filtros conviven con la vista de pendientes y la paginación', () => {
-    const query = invoiceListQuery('bilbao', 2, true, false, { ...sinFiltros, monto: 1000 });
+    const query = invoiceListQuery('bilbao', 2, true, false, { ...sinFiltros, monto: 1000, proveedor: 'Pan (Sur). A*_%' });
     expect(query.get('solicitud')).toBe('not.is.null');
     expect(query.get('total_factura')).toBe('eq.1000');
+    expect(query.get('proveedor')).toBe(String.raw`imatch.Pan \(Sur\)\. A\*_%`);
     expect(query.get('offset')).toBe('50');
   });
 

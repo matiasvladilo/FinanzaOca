@@ -17,6 +17,7 @@ const routes = new Map([
   ['/facturas/periodos', { resource: 'gestion_locales_periodos', methods: ['GET'], allowQuery: true }],
   ['/facturas/accion', { resource: 'rpc/gestion_locales_factura_accion', methods: ['POST'], allowQuery: false }],
   ['/facturas/periodo', { resource: 'rpc/gestion_locales_periodo_cambiar', methods: ['POST'], allowQuery: false }],
+  ['/facturas/consolidar', { resource: 'rpc/gestion_locales_factura_consolidar', methods: ['POST'], allowQuery: false }],
   ['/traspasos', { resource: 'gestion_locales_traspasos', methods: ['GET'], allowQuery: true }],
   ['/traspasos/historial', { resource: 'gestion_locales_traspaso_events', methods: ['GET'], allowQuery: true }],
   ['/traspasos/ajustes', { resource: 'gestion_locales_traspaso_resumen', methods: ['GET'], allowQuery: true }],
@@ -32,6 +33,9 @@ const routes = new Map([
   ['/historial', { resource: 'gestion_locales_historial', methods: ['GET'], allowQuery: true }],
   ['/catalogos', { resource: 'gestion_locales_catalogos', methods: ['GET'], allowQuery: true }],
   ['/catalogos/crear', { resource: 'rpc/gestion_locales_catalogo_crear', methods: ['POST'], allowQuery: false }],
+  ['/catalogos/guardar', { resource: 'rpc/gestion_locales_catalogo_guardar', methods: ['POST'], allowQuery: false }],
+  ['/catalogos/disponibilidad', { resource: 'rpc/gestion_locales_catalogo_disponibilidad', methods: ['POST'], allowQuery: false }],
+  ['/catalogos/eliminar', { resource: 'rpc/gestion_locales_catalogo_eliminar', methods: ['POST'], allowQuery: false }],
   ['/catalogos/resolver', { resource: 'rpc/gestion_locales_catalogo_resolver', methods: ['POST'], allowQuery: false }],
   // Sin guion bajo en el path: la expresión de prefijos de más abajo solo
   // admite minúsculas, y una ruta con «_» quedaría en 404 aunque esté acá.

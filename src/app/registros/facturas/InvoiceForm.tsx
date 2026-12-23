@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, FilePlus2, LoaderCircle, Save } from 'lucide-react';
-import React, { useEffect, useRef, useState, type FormEvent } from 'react';
+import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { INVOICE_API_PATH, RECORDS_BRANCHES, type InvoiceRecord } from '@/lib/gestion-locales/invoice-contract';
 import { validateInvoiceInput } from '@/lib/gestion-locales/invoice-input';
 import { Field, InvoiceFields, type FieldErrors } from './InvoiceFields';
@@ -21,7 +21,11 @@ function avisoFueraDeMes(fechaEmision: string) {
 type Feedback = { kind: 'error'; message: string; errors?: FieldErrors } | { kind: 'success'; message: string };
 type InvoiceResponse = { factura?: InvoiceRecord; message?: string; errors?: FieldErrors; code?: string };
 
-export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceScope; refreshHistory: () => void }) {
+export default function InvoiceForm({ scope, refreshHistory, reviewAction }: {
+  scope: InvoiceScope;
+  refreshHistory: () => void;
+  reviewAction: ReactNode;
+}) {
   const formRef = useRef<HTMLFormElement>(null);
   const requestId = useRef<string | null>(null);
   const submitting = useRef(false);
@@ -109,16 +113,19 @@ export default function InvoiceForm({ scope, refreshHistory }: { scope: InvoiceS
 
   return (
     <section aria-labelledby="invoice-create-title" className={panelClass}>
-      <div className="flex items-start gap-3 border-b border-[var(--border-2)] px-4 py-4 sm:px-5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--active-bg)] text-[var(--brand-navy)]">
-          <FilePlus2 aria-hidden="true" className="size-[18px]" />
-        </span>
-        <div>
-          <h2 id="invoice-create-title" className="text-[15px] font-bold">Registrar factura</h2>
-          {scope.role === 'local' && (
-            <p className="mt-0.5 text-[13px] text-[var(--text-2)]">Sucursal asignada · {branchLabel(scope.branch)}</p>
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-2)] px-4 py-4 sm:px-5">
+        <div className="flex items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--active-bg)] text-[var(--brand-navy)]">
+            <FilePlus2 aria-hidden="true" className="size-[18px]" />
+          </span>
+          <div>
+            <h2 id="invoice-create-title" className="text-[15px] font-bold">Registrar factura</h2>
+            {scope.role === 'local' && (
+              <p className="mt-0.5 text-[13px] text-[var(--text-2)]">Sucursal asignada · {branchLabel(scope.branch)}</p>
+            )}
+          </div>
         </div>
+        {reviewAction}
       </div>
       <form ref={formRef} onChange={handleChange} onSubmit={handleSubmit} noValidate className="px-4 py-4 sm:px-5 sm:py-5">
         <p className="mb-3 text-[13px] text-[var(--text-2)]">* Campos obligatorios</p>

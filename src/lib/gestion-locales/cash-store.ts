@@ -4,7 +4,7 @@ import { CASH_PAGE_SIZE, type CashAction, type CashDraft, type CashFields, type 
 import type { RecordsBranch } from './invoice-contract';
 import { openRecordsRelay, RecordsStoreError } from './records-staging';
 
-const columns = [
+export const CASH_COLUMNS = [
   'id', 'sucursal:branch', 'fecha', 'responsable', 'efectivo', 'tarjetas', 'transferencias', 'totalVentas:total_ventas',
   'mes', 'estado', 'solicitud', 'revision', 'creadoPor:created_by', 'creadoEn:created_at', 'actualizadoEn:updated_at',
 ].join(',');
@@ -27,7 +27,7 @@ export async function openCashStore(session: string | undefined) {
     // atiende primero.
     list(sucursal: RecordsBranch | null, month: string | null, page: number, pendingOnly = false) {
       const query = new URLSearchParams({
-        select: columns, order: pendingOnly ? 'updated_at.asc,id.asc' : 'fecha.desc,id.desc',
+        select: CASH_COLUMNS, order: pendingOnly ? 'updated_at.asc,id.asc' : 'fecha.desc,id.desc',
         limit: String(CASH_PAGE_SIZE + 1), offset: String((page - 1) * CASH_PAGE_SIZE),
       });
       if (pendingOnly) query.set('solicitud', 'eq.correccion');
@@ -43,7 +43,7 @@ export async function openCashStore(session: string | undefined) {
     // relé con la sesión del usuario, así que las políticas de Supabase siguen
     // acotando lo que puede ver cada perfil.
     async find(id: string, sucursal: RecordsBranch | null) {
-      const query = new URLSearchParams({ select: columns, id: 'eq.' + id, limit: '1' });
+      const query = new URLSearchParams({ select: CASH_COLUMNS, id: 'eq.' + id, limit: '1' });
       if (sucursal) query.set('branch', 'eq.' + sucursal);
       const [row] = await readRows<CashRecord>('', query);
       return row ?? null;
