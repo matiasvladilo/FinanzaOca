@@ -58,11 +58,16 @@ const fields: Record<AdminView, Field[]> = {
   ],
 };
 
+/** Filtros que se aplican apenas se eligen, sin esperar "Aplicar filtros":
+ *  son un interruptor de vista, y esperar el botón se lee como que no andan. */
+const instantFilters: readonly FilterName[] = ['consolidacion'];
+
 export default function AdminFilters({ view, values, onChange, onApply, onClear }: {
   view: AdminView;
   values: AdminFilterValues;
   onChange: (values: AdminFilterValues) => void;
-  onApply: () => void;
+  /** Con `next`, aplica esos valores en vez del borrador guardado. */
+  onApply: (next?: AdminFilterValues) => void;
   onClear: () => void;
 }) {
   return (
@@ -81,7 +86,11 @@ export default function AdminFilters({ view, values, onChange, onApply, onClear 
             <label key={name} className="min-w-0 space-y-1">
               <span className="block text-[13px] font-semibold">{label}</span>
               {options ? (
-                <select name={name} className={controlClass} value={value} onChange={(event) => onChange({ ...values, [name]: event.target.value })}>
+                <select name={name} className={controlClass} value={value} onChange={(event) => {
+                  const next = { ...values, [name]: event.target.value };
+                  onChange(next);
+                  if (instantFilters.includes(name)) onApply(next);
+                }}>
                   {allLabel && <option value="">{allLabel}</option>}
                   {options.map(({ id, label: optionLabel }) => <option key={id} value={id}>{optionLabel}</option>)}
                 </select>

@@ -142,8 +142,8 @@ export default function AdminWorkspace() {
     document.getElementById(`${id}-tab-${views[next]}`)?.focus();
   }
 
-  function applyFilters() {
-    const applied = Object.fromEntries(Object.entries(viewState.draft).map(([name, value]) => [name, value.trim()]));
+  function applyFilters(draft = viewState.draft) {
+    const applied = Object.fromEntries(Object.entries(draft).map(([name, value]) => [name, value.trim()]));
     updateView({ applied, page: 1, cursors: initialState.cursors });
     setAttempt((value) => value + 1);
     resultsHeading.current?.focus();
@@ -182,13 +182,23 @@ export default function AdminWorkspace() {
         throw new Error(body?.message || 'No se pudo guardar la consolidación.');
       }
       const consolidadaEn = consolidada ? new Date().toISOString() : null;
+      // Con un filtro de consolidación aplicado, la factura que deja de
+      // cumplirlo sale de la lista; sin filtro, queda en su lugar (en verde).
+      const filtro = viewState.applied.consolidacion;
+      const leavesList = Boolean(filtro) && (filtro === 'si') !== consolidada;
       setResult((current) => {
         if (!current || 'error' in current.data) return current;
-        return { ...current, data: { ...current.data, registros: current.data.registros.map((item) =>
-          item.modulo === 'facturas' && item.registro.id === row.registro.id
-            ? { ...item, registro: { ...item.registro, consolidadaEn, consolidadaPor: consolidada ? item.registro.consolidadaPor : null } }
-            : item) } };
+        const registros = current.data.registros.flatMap((item) => {
+          if (item.modulo !== 'facturas' || item.registro.id !== row.registro.id) return [item];
+          if (leavesList) return [];
+          return [{ ...item, registro: { ...item.registro, consolidadaEn, consolidadaPor: consolidada ? item.registro.consolidadaPor : null } }];
+        });
+        return { ...current, data: { ...current.data, registros } };
       });
+      if (leavesList) {
+        const { title } = recordSummary(row);
+        setFeedback(consolidada ? `${title} quedó consolidada.` : `${title} quedó sin consolidar.`);
+      }
     } catch (error) {
       setConsolidateError(error instanceof Error ? error.message : 'No se pudo guardar la consolidación.');
     } finally {

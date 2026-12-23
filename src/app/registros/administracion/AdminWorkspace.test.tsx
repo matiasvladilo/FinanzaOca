@@ -183,3 +183,21 @@ test('filtra por consolidación y por número de cheque', async () => {
   await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
   await waitFor(() => expect(fetchImpl.mock.lastCall?.[0]).toBe(`${apiPath}?vista=facturas&consolidacion=no&cheque=0042`));
 });
+
+test('el filtro de consolidación se aplica al elegirlo y saca la factura que deja de cumplirlo', async () => {
+  const listed = { modulo: 'facturas', registro: { ...invoice, solicitud: null } };
+  const fetchImpl = vi.fn(async (url: string) => url.endsWith('/consolidar') ? response({ consolidada: true }) : list([listed]));
+  vi.stubGlobal('fetch', fetchImpl);
+  const { default: AdminWorkspace } = await import('./AdminWorkspace');
+  render(<AdminWorkspace />);
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole('tab', { name: 'Facturas' }));
+  await user.selectOptions(screen.getByLabelText('Consolidación bancaria'), 'no');
+  // Sin apretar "Aplicar filtros".
+  await waitFor(() => expect(fetchImpl.mock.lastCall?.[0]).toBe(`${apiPath}?vista=facturas&consolidacion=no`));
+
+  await user.click(await screen.findByRole('button', { name: 'Consolidar Molino del Sur' }));
+  expect(await screen.findByText('Molino del Sur quedó consolidada.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Molino del Sur/ })).not.toBeInTheDocument();
+});
