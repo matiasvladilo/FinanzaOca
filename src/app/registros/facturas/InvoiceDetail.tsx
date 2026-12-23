@@ -1,3 +1,4 @@
+import { ArrowLeft, History } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   INVOICE_API_PATH, MAX_INVOICE_REASON,
@@ -6,7 +7,7 @@ import {
 import { validateInvoiceInput, type InvoiceDraft } from '@/lib/gestion-locales/invoice-input';
 import { InvoiceFields, type FieldErrors } from './InvoiceFields';
 import InvoicePagination from './InvoicePagination';
-import { branchLabel, controlClass, errorClass, primaryButton, secondaryButton, type InvoiceScope } from './invoice-ui';
+import { branchLabel, controlClass, errorClass, focusClass, panelClass, primaryButton, secondaryButton, type InvoiceScope } from './invoice-ui';
 
 const actionLabels: Record<InvoiceAction, [name: string, submit: string, success: string]> = {
   solicitar_correccion: ['Solicitar corrección', 'Enviar solicitud', 'Solicitud enviada.'],
@@ -58,25 +59,32 @@ function availableActions(invoice: InvoiceRecord, scope: InvoiceScope): InvoiceA
 
 function EventTimeline({ events }: { events: InvoiceEvent[] }) {
   return (
-    <ol className="divide-y divide-[var(--border-2)] rounded-xl border border-[var(--border-2)] bg-[var(--card)]">
+    <ol className="divide-y divide-[var(--border)]">
       {events.map((event) => {
         const previous = event.anterior;
         const changed = previous ? snapshotFields.filter((field) => previous[field] !== event.actual[field]) : [];
         return (
-          <li key={event.id} className="space-y-1 px-3 py-3 text-[13px] [overflow-wrap:anywhere]">
-            <p className="font-semibold">{eventLabels[event.tipo]}</p>
-            <p className="text-[var(--text-2)]">{event.actor} · <time dateTime={event.creadoEn}>{dateTime.format(new Date(event.creadoEn))}</time></p>
+          <li key={event.id} className="space-y-2 px-4 py-4 text-[13px] [overflow-wrap:anywhere] sm:px-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="text-sm font-semibold">{eventLabels[event.tipo]}</p>
+              <p className="text-[var(--text-2)]">{event.actor} · <time dateTime={event.creadoEn}>{dateTime.format(new Date(event.creadoEn))}</time></p>
+            </div>
             {event.motivo && <p>{event.motivo}</p>}
             {event.autorizacionPeriodo && <p className="font-semibold text-[var(--brand-navy)]">Ajuste autorizado en período cerrado</p>}
             {previous && changed.length > 0 && (
-              <dl className="grid gap-2 pt-2 sm:grid-cols-2">
+              <dl className="grid gap-2 pt-1 lg:grid-cols-2">
                 {changed.map((field) => (
-                  <div key={field}>
+                  <div key={field} className="min-w-0 rounded-lg bg-[var(--bg)] p-3">
                     <dt className="font-semibold">{snapshotLabels[field]}</dt>
-                    <dd className="text-[var(--text-2)]">
-                      <span className="sr-only">Anterior: </span>{displayValue(field, previous[field])}
-                      <span aria-hidden="true"> → </span><span className="sr-only">. Nuevo: </span>
-                      <span className="font-semibold text-[var(--text)]">{displayValue(field, event.actual[field])}</span>
+                    <dd className="mt-2 grid grid-cols-2 gap-2">
+                      <div className="min-w-0">
+                        <span className="block text-xs text-[var(--text-2)]">Valor anterior</span>
+                        {displayValue(field, previous[field])}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs text-[var(--text-2)]">Valor nuevo</span>
+                        <span className="font-semibold text-[var(--brand-navy)]">{displayValue(field, event.actual[field])}</span>
+                      </div>
                     </dd>
                   </div>
                 ))}
@@ -91,9 +99,12 @@ function EventTimeline({ events }: { events: InvoiceEvent[] }) {
 
 type ActionFailure = { message: string; code?: string; errors?: FieldErrors };
 
-function ActionForm({ action, invoice, cancel, refresh, onSuccess }: {
+function ActionForm({ action, invoice, busy, checking, setBusy, cancel, refresh, onSuccess }: {
   action: InvoiceAction;
   invoice: InvoiceRecord;
+  busy: boolean;
+  checking: boolean;
+  setBusy: (busy: boolean) => void;
   cancel: () => void;
   refresh: () => void;
   onSuccess: (message: string) => void;
@@ -101,7 +112,6 @@ function ActionForm({ action, invoice, cancel, refresh, onSuccess }: {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [paymentMethod, setPaymentMethod] = useState(invoice.medioPago ?? '');
-  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [periodClosed, setPeriodClosed] = useState(false);
   const [authorized, setAuthorized] = useState(false);
@@ -117,7 +127,7 @@ function ActionForm({ action, invoice, cancel, refresh, onSuccess }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || stale || (periodClosed && !authorized)) return;
+    if (busy || checking || stale || (periodClosed && !authorized)) return;
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const motivo = String(values.motivo ?? '').trim();
     if (!motivo) {
@@ -184,7 +194,7 @@ function ActionForm({ action, invoice, cancel, refresh, onSuccess }: {
         )}
         <div className="flex flex-wrap gap-2">
           {stale ? <button type="button" onClick={refresh} className={primaryButton}>Actualizar listado</button>
-            : <button type="submit" disabled={periodClosed && !authorized} className={primaryButton}>{busy ? 'Guardando…' : actionLabels[action][1]}</button>}
+            : <button type="submit" disabled={checking || (periodClosed && !authorized)} className={primaryButton}>{busy ? 'Guardando…' : actionLabels[action][1]}</button>}
           <button type="button" className={secondaryButton} onClick={cancel}>Volver</button>
         </div>
       </fieldset>
@@ -192,15 +202,17 @@ function ActionForm({ action, invoice, cancel, refresh, onSuccess }: {
   );
 }
 
-export default function InvoiceDetail({ scope, invoice, close, refresh, onSuccess }: {
+export default function InvoiceDetail({ scope, invoice, close, checking, refresh, onSuccess }: {
   scope: InvoiceScope;
   invoice: InvoiceRecord;
   close: () => void;
+  checking: boolean;
   refresh: () => void;
   onSuccess: (message: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [action, setAction] = useState<InvoiceAction | null>(null);
+  const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<{ events: InvoiceEvent[]; more: boolean } | { error: string } | null>(null);
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
@@ -229,37 +241,50 @@ export default function InvoiceDetail({ scope, invoice, close, refresh, onSucces
   const actions = availableActions(invoice, scope);
   const currentFields = ['fechaEmision', 'totalFactura', 'medioPago', 'numeroCheque', 'informacionPago'] as const;
   return (
-    <section aria-label="Detalle de factura" className="space-y-4 border-b border-[var(--border-2)] bg-[var(--bg)] p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <h3 tabIndex={-1} ref={heading} className="text-[15px] font-bold">{invoice.proveedor}</h3>
-          <p className="text-[13px] text-[var(--text-2)]">{branchLabel(invoice.sucursal)} · {invoice.numeroFactura ? `N.º ${invoice.numeroFactura}` : 'Sin número'} · {statusLabels[invoice.estado]}</p>
-          {invoice.solicitud && <p className="text-[13px] font-semibold text-[var(--brand-navy)]">Solicitud pendiente de {statusLabels[invoice.solicitud].toLowerCase()}</p>}
-        </div>
-        <button type="button" className={secondaryButton} onClick={close}>Cerrar detalle</button>
-      </div>
-      <dl className="grid gap-x-4 gap-y-2 text-[13px] [overflow-wrap:anywhere] sm:grid-cols-3">
-        {currentFields.map((field) => invoice[field] !== null && (
-          <div key={field}><dt className="text-[var(--text-2)]">{snapshotLabels[field]}</dt><dd className="font-semibold">{displayValue(field, invoice[field])}</dd></div>
-        ))}
-      </dl>
-      {action ? <ActionForm key={action} action={action} invoice={invoice} cancel={() => setAction(null)} refresh={refresh} onSuccess={onSuccess} />
-        : actions.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {actions.map((option) => <button key={option} type="button" className={secondaryButton} onClick={() => setAction(option)}>{actionLabels[option][0]}</button>)}
+    <section aria-label="Detalle de factura" className="mx-auto max-w-4xl space-y-4 px-3 pb-5 pt-2 sm:px-6">
+      <button type="button" onClick={close} disabled={busy}
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[var(--brand-navy)] hover:bg-[var(--active-bg)] disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`}>
+        <ArrowLeft aria-hidden="true" className="size-4" /> Volver al listado
+      </button>
+      <div className={`${panelClass} space-y-4 p-4 sm:p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <h3 tabIndex={-1} ref={heading} className="text-lg font-bold">{invoice.proveedor}</h3>
+            <p className="mt-0.5 text-sm text-[var(--text-2)]">{branchLabel(invoice.sucursal)} · {invoice.numeroFactura ? `N.º ${invoice.numeroFactura}` : 'Sin número'} · {statusLabels[invoice.estado]}</p>
           </div>
-        )}
-      <div className="space-y-2">
-        <h4 className="text-sm font-bold">Historial de cambios</h4>
-        {!history ? <p role="status" className="text-sm text-[var(--text-2)]">Cargando historial…</p>
+          {invoice.solicitud && <p className="rounded-full bg-[var(--active-bg)] px-3 py-1 text-xs font-semibold text-[var(--brand-navy)]">
+            Solicitud pendiente de {statusLabels[invoice.solicitud].toLowerCase()}
+          </p>}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[var(--border)] pt-3 text-[13px] [overflow-wrap:anywhere] sm:grid-cols-3">
+          {currentFields.map((field) => invoice[field] !== null && (
+            <div key={field}><dt className="text-[var(--text-2)]">{snapshotLabels[field]}</dt><dd className="font-semibold">{displayValue(field, invoice[field])}</dd></div>
+          ))}
+        </dl>
+        {action ? <ActionForm key={action} action={action} invoice={invoice} busy={busy} checking={checking} setBusy={setBusy}
+          cancel={() => setAction(null)} refresh={refresh} onSuccess={onSuccess} />
+          : actions.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {actions.map((option) => (
+                <button key={option} type="button" className={secondaryButton}
+                  disabled={checking} onClick={() => setAction(option)}>{actionLabels[option][0]}</button>
+              ))}
+            </div>
+          )}
+      </div>
+      <div className={panelClass}>
+        <h4 className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3 text-sm font-bold sm:px-5">
+          <History aria-hidden="true" className="size-4 text-[var(--brand-navy)]" /> Historial de cambios
+        </h4>
+        {!history ? <p role="status" className="p-4 text-sm text-[var(--text-2)] sm:px-5">Cargando historial…</p>
           : 'error' in history ? (
-            <>
+            <div className="space-y-2 p-4 sm:px-5">
               <p role="alert" className={errorClass}>{history.error}</p>
               <button type="button" className={secondaryButton} onClick={() => { setHistory(null); setAttempt((current) => current + 1); }}>Reintentar historial</button>
-            </>
+            </div>
           ) : (
             <>
-              {history.events.length ? <EventTimeline events={history.events} /> : <p className="text-sm text-[var(--text-2)]">Esta página no tiene movimientos.</p>}
+              {history.events.length ? <EventTimeline events={history.events} /> : <p className="p-4 text-sm text-[var(--text-2)] sm:px-5">Esta página no tiene movimientos.</p>}
               <InvoicePagination label="Páginas del historial de factura" page={page} more={history.more} change={(next) => {
                 setHistory(null);
                 setPage(next);

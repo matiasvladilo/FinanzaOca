@@ -38,8 +38,8 @@ test('acepta descartar sin destino', () => {
     .toMatchObject({ destino: null });
 });
 
-test('rechaza una resolución sin motivo, con estado inválido o con id mal formado', () => {
-  expect(validarResolucion({ id: uuid, estado: 'descartado', motivo: '   ' })).toBeNull();
+test('rechaza una resolución con estado inválido o con id mal formado', () => {
+  expect(validarResolucion({ id: uuid, estado: 'descartado' })).toEqual({ id: uuid, estado: 'descartado', destino: null, motivo: 'Descarte de catálogo' });
   expect(validarResolucion({ id: uuid, estado: 'pendiente', motivo: 'X' })).toBeNull();
   expect(validarResolucion({ id: 'no-es-uuid', estado: 'aprobado', motivo: 'X' })).toBeNull();
   expect(validarResolucion({ id: uuid, estado: 'descartado', destino: 'no-es-uuid', motivo: 'X' })).toBeNull();

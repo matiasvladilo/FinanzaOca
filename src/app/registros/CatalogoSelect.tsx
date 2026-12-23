@@ -14,17 +14,25 @@ function clave(valor: string) {
   return valor.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
-export default function CatalogoSelect({ catalogo, name, label, initialValue, required, errors, onValueChange, filtrarPorTipo }: {
+function claveBusqueda(valor: string) {
+  return clave(valor).normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
+
+export default function CatalogoSelect({ catalogo, name, label, initialValue, value, required, errors, onValueChange, filtrarPorTipo, soloSugerencias = false }: {
   catalogo: CatalogoNombre;
   name: string;
   label: string;
   initialValue?: string | null;
+  /** Si el formulario controla el filtro, también conserva y limpia el valor. */
+  value?: string;
   required?: boolean;
   errors?: Partial<Record<string, string>>;
-  /** Para los formularios que cambian otro campo según lo elegido acá. */
+  /** Notifica cuando se escribe o se elige una opción. */
   onValueChange?: (valor: string) => void;
   /** Solo en producto_merma: acota la lista al tipo de merma elegido. */
   filtrarPorTipo?: string;
+  /** Para filtros: sugiere entradas sin ofrecer acciones sobre el catálogo. */
+  soloSugerencias?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -34,7 +42,8 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   // El input va sin controlar para que form.reset() lo limpie como a los demás
   // campos; el estado solo sigue el texto escrito, para filtrar la lista y
   // decidir si ofrecer el alta. Por eso hay que escuchar el reset y seguirlo.
-  const [valor, setValor] = useState(initialValue ?? '');
+  const [texto, setTexto] = useState(initialValue ?? '');
+  const valor = value ?? texto;
   const [abierta, setAbierta] = useState(false);
   const [resaltada, setResaltada] = useState(-1);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -53,20 +62,21 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
     }
   }, [catalogo, filtrarPorTipo]);
 
-  useEffect(() => { void cargar(); }, [cargar]);
+  const debeCargar = !soloSugerencias || abierta;
+  useEffect(() => { if (debeCargar) void cargar(); }, [cargar, debeCargar]);
 
   useEffect(() => {
     const formulario = input.current?.form;
-    if (!formulario) return;
+    if (!formulario || value !== undefined) return;
     const alResetear = () => {
-      setValor(initialValue ?? '');
+      setTexto(initialValue ?? '');
       setAviso(null);
       setAbierta(false);
       onValueChange?.(initialValue ?? '');
     };
     formulario.addEventListener('reset', alResetear);
     return () => formulario.removeEventListener('reset', alResetear);
-  }, [initialValue, onValueChange]);
+  }, [initialValue, onValueChange, value]);
 
   // Cerrar al tocar fuera: el foco puede quedar en el input, así que no
   // alcanza con onBlur.
@@ -80,22 +90,24 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   }, [abierta]);
 
   const disponibles = useMemo(
-    () => entradas.filter((entrada) => entrada.estado !== 'descartado'),
-    [entradas],
+    () => entradas.filter((entrada) => entrada.estado !== 'descartado' && (soloSugerencias || entrada.estado !== 'inactivo')),
+    [entradas, soloSugerencias],
   );
   const escrito = clave(valor);
   const yaExiste = disponibles.some((entrada) => clave(entrada.valor) === escrito);
   // Lo mismo que frena el servidor, pero antes de pedirlo: si lo escrito es
   // la misma entrada con otra tilde o en plural, no se ofrece crearla sino
   // usar la que ya está.
-  const equivalente = yaExiste ? null : buscarEquivalente(entradas, valor);
+  const equivalente = soloSugerencias || yaExiste ? null : buscarEquivalente(entradas, valor);
 
   // Con el campo vacío se ofrecen todas; al escribir se filtra por coincidencia
   // en cualquier parte del nombre, que es como la gente busca «marley» para
   // encontrar «Café Marley».
+  const normalizarBusqueda = soloSugerencias ? claveBusqueda : clave;
+  const busqueda = normalizarBusqueda(valor);
   const filtradas = useMemo(() => (
-    escrito ? disponibles.filter((entrada) => clave(entrada.valor).includes(escrito)) : disponibles
-  ), [disponibles, escrito]);
+    busqueda ? disponibles.filter((entrada) => normalizarBusqueda(entrada.valor).includes(busqueda)) : disponibles
+  ), [disponibles, busqueda, normalizarBusqueda]);
 
   // Mantener a la vista la opción resaltada mientras se navega con el teclado.
   useEffect(() => {
@@ -108,7 +120,7 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   }, [abierta, resaltada]);
 
   function escribir(texto: string) {
-    setValor(texto);
+    if (value === undefined) setTexto(texto);
     setAviso(null);
     setAbierta(true);
     setResaltada(-1);
@@ -116,8 +128,10 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
   }
 
   function elegir(entrada: CatalogoEntrada) {
-    if (input.current) input.current.value = entrada.valor;
-    setValor(entrada.valor);
+    if (value === undefined && input.current) {
+      input.current.value = entrada.valor;
+      setTexto(entrada.valor);
+    }
     setAviso(null);
     setAbierta(false);
     setResaltada(-1);
@@ -140,6 +154,7 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
       elegir(filtradas[resaltada]);
       return;
     }
+    if (evento.key === 'Enter' && soloSugerencias) setAbierta(false);
     if (evento.key === 'Escape' && abierta) {
       evento.preventDefault();
       setAbierta(false);
@@ -186,12 +201,12 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
           aria-expanded={abierta}
           aria-controls={listaId}
           aria-autocomplete="list"
-          aria-activedescendant={abierta && resaltada >= 0 ? `${listaId}-${resaltada}` : undefined}
+          aria-activedescendant={abierta && filtradas[resaltada] ? `${listaId}-${resaltada}` : undefined}
           className={`${controlClass} pr-10`}
           required={required}
           maxLength={catalogoLimite(catalogo)}
           ref={input}
-          defaultValue={initialValue ?? ''}
+          {...(value === undefined ? { defaultValue: initialValue ?? '' } : { value })}
           aria-invalid={error ? true : undefined}
           onChange={(evento) => escribir(evento.target.value)}
           onKeyDown={alTeclear}
@@ -221,7 +236,7 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
           >
             {filtradas.length === 0 && (
               <li role="presentation" className="px-3 py-2 text-[13px] text-[var(--text-2)]">
-                Sin coincidencias. Podés escribirlo igual.
+                {soloSugerencias ? 'Sin sugerencias. Puedes buscar con lo que escribiste.' : 'Sin coincidencias. Podés escribirlo igual.'}
               </li>
             )}
             {filtradas.map((entrada, indice) => (
@@ -239,15 +254,15 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
                 }`}
               >
                 {entrada.valor}
-                {entrada.estado === 'pendiente' && (
-                  <span className="ml-2 text-[11px] text-[var(--text-2)]">pendiente</span>
+                {(entrada.estado === 'pendiente' || entrada.estado === 'inactivo') && (
+                  <span className="ml-2 text-[11px] text-[var(--text-2)]">{entrada.estado}</span>
                 )}
               </li>
             ))}
           </ul>
         )}
       </div>
-      {escrito && !yaExiste && equivalente && (
+      {escrito && !yaExiste && equivalente && equivalente.estado !== 'inactivo' && (
         <p className="mt-1 text-[12px] text-[var(--text-2)]">
           Ya existe como{' '}
           <button
@@ -260,7 +275,7 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, re
           . Se diferencia solo por una tilde o el plural.
         </p>
       )}
-      {escrito && !yaExiste && !equivalente && (
+      {!soloSugerencias && escrito && !yaExiste && !equivalente && (
         <button
           type="button"
           onClick={agregar}

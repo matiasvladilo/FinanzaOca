@@ -4,14 +4,22 @@ import Header from '@/components/layout/Header';
 import LogoutButton from '@/components/layout/LogoutButton';
 import { RECORDS_PATH } from '@/lib/area-navigation';
 import { getRecordsActor } from '@/lib/gestion-locales/authorization';
+import { historyModules } from '@/lib/gestion-locales/history-contract';
+import { recordsUuid } from '@/lib/gestion-locales/records-api';
 import { requireAreaSession } from '@/lib/session-page';
 import { focusClass, panelClass } from '../facturas/invoice-ui';
 import HistoryWorkspace from './HistoryWorkspace';
 
 export const metadata = { title: 'Historial | FinanzasOca' };
 
-export default async function HistoryPage() {
-  const actor = getRecordsActor(await requireAreaSession());
+export default async function HistoryPage({ searchParams }: {
+  searchParams: Promise<{ modulo?: string | string[]; registro?: string | string[] }>;
+}) {
+  const [session, params] = await Promise.all([requireAreaSession(), searchParams]);
+  const actor = getRecordsActor(session);
+  const modulo = typeof params.modulo === 'string' && Object.hasOwn(historyModules, params.modulo) ? params.modulo : '';
+  const registro = typeof params.registro === 'string' && recordsUuid.test(params.registro)
+    ? params.registro.toLowerCase() : '';
   return (
     <>
       <Header />
@@ -33,7 +41,9 @@ export default async function HistoryPage() {
           </div>
         </div>
         <div className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-6 sm:py-5">
-          {actor ? <HistoryWorkspace scope={actor} /> : (
+          {actor ? (
+            <HistoryWorkspace key={modulo + ':' + registro} scope={actor} initialModule={modulo} initialRecord={registro} />
+          ) : (
             <p className={`${panelClass} p-4 text-sm text-[var(--risk-text)]`}>
               Tu cuenta no tiene una sucursal habilitada para consultar el historial.
             </p>

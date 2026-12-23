@@ -9,7 +9,7 @@ import { RECORDS_BRANCHES } from '@/lib/gestion-locales/invoice-contract';
 import InvoicePagination from '../facturas/InvoicePagination';
 import { branchLabel, controlClass, panelClass, primaryButton, secondaryButton, type InvoiceScope } from '../facturas/invoice-ui';
 
-const emptyFilters = { modulo: '', sucursal: '', desde: '', hasta: '', actor: '', estado: '', accion: '' };
+const emptyFilters = { modulo: '', registro: '', sucursal: '', desde: '', hasta: '', actor: '', estado: '', accion: '' };
 type Query = typeof emptyFilters & { page: number };
 type HistoryResult = { error: string } | { rows: HistoryEvent[]; more: boolean };
 
@@ -92,9 +92,13 @@ function HistoryRow({ event }: { event: HistoryEvent }) {
   );
 }
 
-export default function HistoryWorkspace({ scope }: { scope: InvoiceScope }) {
-  const [filters, setFilters] = useState(emptyFilters);
-  const [query, setQuery] = useState<Query>({ ...emptyFilters, page: 1 });
+export default function HistoryWorkspace({ scope, initialModule = '', initialRecord = '' }: {
+  scope: InvoiceScope;
+  initialModule?: string;
+  initialRecord?: string;
+}) {
+  const [filters, setFilters] = useState(() => ({ ...emptyFilters, modulo: initialModule, registro: initialRecord }));
+  const [query, setQuery] = useState<Query>(() => ({ ...filters, page: 1 }));
   const [response, setResponse] = useState<{ query: Query; value: HistoryResult }>();
   const result = response?.query === query ? response.value : undefined;
 
@@ -130,6 +134,17 @@ export default function HistoryWorkspace({ scope }: { scope: InvoiceScope }) {
     setQuery({ ...filters, actor: filters.actor.trim(), page: 1 });
   }
 
+  function clearFilters() {
+    setFilters(emptyFilters);
+    setQuery({ ...emptyFilters, page: 1 });
+    if (initialModule || initialRecord) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('modulo');
+      url.searchParams.delete('registro');
+      window.history.replaceState(null, '', url);
+    }
+  }
+
   const selects = [
     { name: 'modulo', label: 'Módulo', options: Object.entries(historyModules).filter(([id]) => scope.role === 'admin' || id !== 'periodos') },
     ...(scope.role === 'admin' ? [{ name: 'sucursal', label: 'Sucursal', options: RECORDS_BRANCHES.map(({ id, label }) => [id, label]) }] : []),
@@ -139,6 +154,12 @@ export default function HistoryWorkspace({ scope }: { scope: InvoiceScope }) {
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {query.registro && (
+        <div className={`${panelClass} px-4 py-3 text-sm sm:px-5`}>
+          <p className="font-semibold text-[var(--brand-navy)]">Estás viendo la auditoría de este registro.</p>
+          <p className="mt-1 text-xs text-[var(--text-2)] [overflow-wrap:anywhere]">{query.registro}</p>
+        </div>
+      )}
       <form onSubmit={apply} className={panelClass}>
         <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3 sm:px-5">
           <Filter aria-hidden="true" className="size-4 text-[var(--brand-navy)]" />
@@ -174,10 +195,7 @@ export default function HistoryWorkspace({ scope }: { scope: InvoiceScope }) {
         <div className="flex flex-wrap gap-2 border-t border-[var(--border)] px-4 py-3 sm:px-5">
           <button type="submit" className={primaryButton}>Aplicar filtros</button>
           {Object.values(filters).some(Boolean) && (
-            <button type="button" className={secondaryButton} onClick={() => {
-              setFilters(emptyFilters);
-              setQuery({ ...emptyFilters, page: 1 });
-            }}>Limpiar filtros</button>
+            <button type="button" className={secondaryButton} onClick={clearFilters}>Limpiar filtros</button>
           )}
         </div>
       </form>

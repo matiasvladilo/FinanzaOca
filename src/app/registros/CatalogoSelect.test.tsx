@@ -6,7 +6,7 @@ import CatalogoSelect from './CatalogoSelect';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mockCatalogo(entradas: { id: string; valor: string; estado: string }[]) {
+function mockCatalogo(entradas: { id: string; valor: string; estado: string; fusionadoEn?: string }[]) {
   const fetchMock = vi.fn(async (_url: string, options?: RequestInit) => (options?.method === 'POST'
     ? Response.json({ ok: true }, { status: 201 })
     : Response.json({ entradas })));
@@ -243,4 +243,26 @@ test('sin tipo elegido no acota la consulta', async () => {
   render(<CatalogoSelect catalogo="producto_merma" name="producto" label="Producto o descripción" filtrarPorTipo="  " />);
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('tipo='))).toBe(true);
+});
+
+test('oculta un proveedor inactivo y su alias al ingresar, pero lo sugiere en el historial', async () => {
+  mockCatalogo([
+    proveedor,
+    { id: '2', valor: 'Harinas del Valle', estado: 'inactivo' },
+    { id: '3', valor: 'Harinas Viejas', estado: 'descartado', fusionadoEn: '2' },
+  ]);
+  const user = userEvent.setup();
+  const { rerender } = render(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" />);
+  await abrir(user);
+  expect(opciones()).toEqual(['Molinos del Sur']);
+  for (const nombre of ['Harinas del Valle', 'Harinas Viejas']) {
+    await user.clear(screen.getByLabelText('Proveedor o emisor'));
+    await user.type(screen.getByLabelText('Proveedor o emisor'), nombre);
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agregar al catálogo|Harinas del Valle/ })).not.toBeInTheDocument();
+  }
+  rerender(<CatalogoSelect catalogo="proveedor" name="proveedor" label="Proveedor o emisor" soloSugerencias />);
+  await user.clear(screen.getByLabelText('Proveedor o emisor'));
+  await user.type(screen.getByLabelText('Proveedor o emisor'), 'Valle');
+  expect(await screen.findByRole('option', { name: /Harinas del Valle/ })).toBeInTheDocument();
 });

@@ -13,6 +13,7 @@ vi.mock('@/lib/gestion-locales/records-staging', () => ({
 
 const admin: SessionUser = { username: 'admin-prueba', role: 'admin' };
 const local: SessionUser = { username: 'bilbao-prueba', role: 'local', sucursal: 'Bilbao' };
+const registro = 'a9bb4bc4-58f8-4427-a600-c6cfc19962e0';
 beforeEach(() => {
   vi.stubEnv('SESSION_SECRET', 'secreto-exclusivo-pruebas-historial');
   readRows.mockReset().mockResolvedValue([]);
@@ -33,6 +34,25 @@ test('verifica sesión y no consulta por otra sucursal o por períodos con perfi
   expect(readRows).not.toHaveBeenCalled();
   expect((await list(local, '?modulo=traspasos')).status).toBe(200);
   expect(readRows.mock.lastCall?.[1].get('or')).toBe('(branch.eq.bilbao,destino.eq.bilbao)');
+});
+
+test('filtra la auditoría por UUID sin cambiar el alcance de un perfil local', async () => {
+  const filter = '&registro=' + registro.toUpperCase();
+  expect((await list(local, '?modulo=traspasos&sucursal=La+Reina' + filter)).status).toBe(403);
+  expect((await list(local, '?modulo=periodos' + filter)).status).toBe(403);
+  expect(readRows).not.toHaveBeenCalled();
+
+  expect((await list(local, '?modulo=traspasos' + filter)).status).toBe(200);
+  expect(Object.fromEntries(readRows.mock.lastCall?.[1])).toMatchObject({
+    modulo: 'eq.traspasos',
+    registro_id: 'eq.' + registro,
+    or: '(branch.eq.bilbao,destino.eq.bilbao)',
+  });
+});
+
+test.each(['', 'registro-inválido', registro + '%0A'])('rechaza un filtro registro inválido (%s)', async (invalid) => {
+  expect((await list(admin, '?registro=' + invalid)).status).toBe(400);
+  expect(readRows).not.toHaveBeenCalled();
 });
 
 test('valida filtros y conserva el orden y la paginación con todos los filtros activos', async () => {

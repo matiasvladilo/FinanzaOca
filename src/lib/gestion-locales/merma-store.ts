@@ -4,7 +4,7 @@ import type { RecordsBranch } from './invoice-contract';
 import { MERMA_PAGE_SIZE, type MermaAction, type MermaDraft, type MermaFields, type MermaRecord } from './merma-contract';
 import { openRecordsRelay, RecordsStoreError } from './records-staging';
 
-const columns = [
+export const MERMA_COLUMNS = [
   'id', 'sucursal:branch', 'producto', 'tipo', 'monto', 'fecha', 'mes', 'estado', 'solicitud', 'revision',
   'creadoPor:created_by', 'creadoEn:created_at', 'actualizadoEn:updated_at',
 ].join(',');
@@ -23,7 +23,7 @@ export async function openMermaStore(session: string | undefined) {
   return {
     list(sucursal: RecordsBranch | null, month: string | null, page: number) {
       const query = new URLSearchParams({
-        select: columns,
+        select: MERMA_COLUMNS,
         order: 'fecha.desc,id.desc',
         limit: String(MERMA_PAGE_SIZE + 1),
         offset: String((page - 1) * MERMA_PAGE_SIZE),

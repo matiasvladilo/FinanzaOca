@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getRecordsActor } from '@/lib/gestion-locales/authorization';
-import { validarAsignacionTipo, validarCatalogoNombre, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
+import { validarAsignacionTipo, validarCatalogoNombre, validarDisponibilidad, validarEliminacion, validarGuardadoCatalogo, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
 import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { productosDelTipo } from '@/lib/gestion-locales/catalogo-pertenencia';
 import { CatalogoStoreError, openCatalogoStore } from '@/lib/gestion-locales/catalogo-store';
@@ -27,6 +27,34 @@ function failure(error: unknown, fallback: string) {
 
 function store(req: NextRequest) {
   return openCatalogoStore(req.cookies.get(SESSION_COOKIE)?.value);
+}
+
+async function guardar(req: NextRequest, body: Record<string, unknown>, editar: boolean) {
+  const guardado = validarGuardadoCatalogo(body, editar);
+  if ('error' in guardado) return reply({ message: guardado.error }, 400);
+  const { catalogo, valor, id } = guardado.datos;
+
+  try {
+    const abierto = await store(req);
+    const entradas = (await abierto.list(catalogo)).filter((entrada) =>
+      (id === null || (entrada.id !== id && entrada.fusionadoEn !== id))
+      && (entrada.estado !== 'descartado' || entrada.fusionadoEn !== null));
+    const equivalente = buscarEquivalente(entradas, valor);
+    if (equivalente) return reply({ message: `Ya existe como «${equivalente.valor}» en el catálogo.` }, 409);
+
+    await abierto.save(guardado.datos);
+    return reply({ ok: true }, editar ? 200 : 201);
+  } catch (error) {
+    if (error instanceof CatalogoStoreError) {
+      if (error.code === 'stale') return reply({ message: 'La entrada cambió. Actualiza el catálogo antes de editar.' }, 409);
+      if (error.code === 'invalid_state') return reply({ message: 'La entrada ya no se puede editar.' }, 409);
+      if (error.code === 'not_found') return reply({ message: 'No se encontró la entrada en el catálogo.' }, 404);
+      if (error.code === 'invalid_input') return reply({ message: 'Revisa el valor y el tipo de la entrada.' }, 400);
+      if (error.code === 'unauthorized') return reply({ message: 'Vuelve a iniciar sesión.' }, 401);
+      if (error.code === 'forbidden') return reply({ message: 'Solo un administrador puede guardar entradas del catálogo.' }, 403);
+    }
+    return failure(error, 'No se pudo guardar la entrada.');
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -55,10 +83,16 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth instanceof NextResponse) return auth;
-  if (!getRecordsActor(auth.user)) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
+  const actor = getRecordsActor(auth.user);
+  if (!actor) return reply({ message: 'No tienes acceso al catálogo.' }, 403);
 
   const body = await readRecordsFields(req, 'Revisa los datos del catálogo.');
   if (body instanceof NextResponse) return body;
+  if (body.operacion === 'guardar') {
+    if (actor.role !== 'admin') return reply({ message: 'Solo un administrador puede guardar entradas del catálogo.' }, 403);
+    return guardar(req, body, false);
+  }
+
   const catalogo = validarCatalogoNombre(body.catalogo);
   if (!catalogo) return invalid();
   const valor = validarValorCatalogo(catalogo, body.valor);
@@ -71,6 +105,9 @@ export async function POST(req: NextRequest) {
     // hubo que fusionar después. No puede ser una restricción de la tabla:
     // las variantes ya fusionadas conviven con su canónica a propósito.
     const equivalente = buscarEquivalente(await abierto.list(catalogo), valor);
+    if (equivalente?.estado === 'inactivo') {
+      return reply({ message: 'La entrada está inactiva. Un administrador puede reactivarla en Catálogos.' }, 409);
+    }
     if (equivalente) {
       return reply({ message: `Ya existe como «${equivalente.valor}». Elegí esa opción de la lista.` }, 409);
     }
@@ -90,6 +127,22 @@ export async function PATCH(req: NextRequest) {
 
   const body = await readRecordsFields(req, 'Revisa los datos del catálogo.');
   if (body instanceof NextResponse) return body;
+  if (body.operacion === 'guardar') return guardar(req, body, true);
+  if (body.operacion === 'disponibilidad') {
+    const cambio = validarDisponibilidad(body);
+    if (!cambio) return invalid();
+    try {
+      await (await store(req)).setAvailability(cambio);
+      return reply({ ok: true });
+    } catch (error) {
+      if (error instanceof CatalogoStoreError) {
+        if (error.code === 'not_found') return reply({ message: 'No se encontró la entrada en el catálogo.' }, 404);
+        if (error.code === 'stale') return reply({ message: 'La entrada cambió. Actualiza el catálogo e inténtalo de nuevo.' }, 409);
+        if (error.code === 'invalid_state') return reply({ message: 'La entrada no admite este cambio de disponibilidad.' }, 409);
+      }
+      return failure(error, 'No se pudo cambiar la disponibilidad.');
+    }
+  }
 
   // Dos operaciones distintas sobre la misma entrada: resolver su estado o
   // asignarle el tipo al que pertenece. Se distinguen por los campos.
@@ -112,5 +165,31 @@ export async function PATCH(req: NextRequest) {
     return reply({ ok: true });
   } catch (error) {
     return failure(error, 'No se pudo resolver la entrada.');
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth instanceof NextResponse) return auth;
+  if (getRecordsActor(auth.user)?.role !== 'admin') {
+    return reply({ message: 'Solo un administrador puede eliminar entradas del catálogo.' }, 403);
+  }
+
+  const body = await readRecordsFields(req, 'Revisa los datos del catálogo.');
+  if (body instanceof NextResponse) return body;
+  const entrada = validarEliminacion(body);
+  if (!entrada) return invalid();
+
+  try {
+    await (await store(req)).remove(entrada);
+    return reply({ ok: true });
+  } catch (error) {
+    if (error instanceof CatalogoStoreError) {
+      if (error.code === 'not_found') return reply({ message: 'No se encontró la entrada en el catálogo.' }, 404);
+      if (error.code === 'stale') return reply({ message: 'La entrada cambió. Actualiza el catálogo antes de eliminarla.' }, 409);
+      if (error.code === 'invalid_state') return reply({ message: 'Este tipo tiene productos asociados. Cambia su tipo antes de eliminarlo.' }, 409);
+      if (error.code === 'invalid_input') return invalid();
+    }
+    return failure(error, 'No se pudo eliminar la entrada.');
   }
 }
