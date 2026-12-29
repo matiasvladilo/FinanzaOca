@@ -61,3 +61,6 @@ entorno que costaron tiempo, para no repetirlas.
   - Después de aplicar, probar el RPC de resumen sin filtros, y el listado más el resumen con una categoría que contenga `%`.
   - Antes de poner `GASTO_FIJO_FUENTE=supabase`, hacer que el generador de informes registre o avise cuando falla la carga de gastos fijos: hoy un rechazo se convierte en un cero silencioso (`src/app/api/informes/generate/handler.ts`, cerca de la línea 561).
   - Antes de cargar sueldos reales, quitar el chip «Datos ficticios» de `/registros/gastos-fijos`.
+  - La pestaña GASTOINDIRECTO ahora se lee `A1:ZZ` (antes `A1:F1000`). Se verificó el 2026-12-29 que tiene menos de 990 filas y nada más allá de la columna F, así que las cifras de los informes no cambian; si la pestaña pasa de 999 filas de datos, el código nuevo las cuenta (el anterior las ignoraba).
+  - Definir el mes de corte: el módulo se usa solo para meses posteriores al último importado. El SQL del importador rechaza la importación completa si un destino y mes ya tiene gastos cargados en el módulo.
+  - El futuro transporte de producción debe conservar la regla de que el propósito `gasto-fijo-lectura` solo llega a `/gastos-fijos` con GET `''` (hoy la imponen `openRecordsRelay` y la lista blanca del relay).

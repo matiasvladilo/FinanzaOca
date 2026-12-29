@@ -47,8 +47,8 @@ Producción (`xxmiujtywnnlqmekakzq`) es la base de **ConectOca**: productos, ped
 
 ## 3. Aplicar las migraciones al destino
 
-- [ ] Aplicar las 19 en orden sobre una base vacía y comprobar que levantan limpias de punta a punta. Es la primera vez que se van a correr sin el historial incremental con el que nacieron.
-- [ ] Gastos fijos suma 2 migraciones (`20261229120000` y `20261229121000`): las 19 del módulo pasan a 21, más `20261223120000` (consolidación de facturas, posterior a este plan), o sea 22 en el repositorio. La importación de gastos fijos (`scripts/importar-gastos-fijos.mjs`) va después de aplicarlas.
+- [ ] Aplicar en orden las 22 migraciones del repositorio sobre una base vacía y comprobar que levantan limpias de punta a punta. Es la primera vez que se van a correr sin el historial incremental con el que nacieron.
+- [ ] Las 22 son: las 19 del módulo al escribir este plan, `20261223120000` (consolidación de facturas, posterior) y las 2 de gastos fijos (`20261229120000` y `20261229121000`). La importación de gastos fijos (`scripts/importar-gastos-fijos.mjs`) va después de aplicarlas.
 - [ ] Verificar las políticas RLS contra el modelo real de claims: cada política cruza `request.claims -> 'finanza_oca'`, con `scope` (`admin` o `local`) y `branch`. Las pruebas de `database-policy.test.ts` y `facturas-database-policy.test.ts` corren sobre PGlite; hay que confirmar que el comportamiento es el mismo en Postgres de verdad.
 - [ ] Sembrar el catálogo de proveedores. Staging tiene 83 aprobados y 52 descartados; producción arrancaría vacía, y sin eso los selectores de Facturas y Merma salen en blanco.
 
@@ -61,6 +61,7 @@ Es el único cambio de código grande que queda, y hay que entender bien qué ha
 En Netlify no hay dónde correr un proceso aparte, así que:
 
 - [ ] Mover la tabla de rutas del relay adentro de `src/lib/gestion-locales/records-staging.ts`, que hoy arma `relay + resource + path`. Pasa a resolver el recurso de PostgREST con la misma lista blanca y a pegarle a `https://<ref>.supabase.co/rest/v1/...`. Los límites de método, query y tamaño se mantienen: son parte del contrato, no del transporte.
+- [ ] Conservar la regla de que el propósito `gasto-fijo-lectura` solo llega a `/gastos-fijos` con GET `''` (sin subruta ni cuerpo). Hoy la imponen `openRecordsRelay` y la lista blanca del relay.
 - [ ] Sacar las tres condiciones del guard de `openRecordsRelay` (`NODE_ENV === 'development'`, `GESTION_LOCALES_ENV === 'local-isolated'`, `GESTION_LOCALES_STAGING_RELAY === '1'`), que hoy hacen que cualquier llamada fuera del entorno aislado termine en `unavailable` → 503.
 - [ ] Reemplazar `loadStagingAccess`, que lee `~/.supabase/finanzaoca-staging-<ref>.json` del disco con chequeo de permisos. En Netlify eso no existe: la clave publishable y la JWK de firma tienen que venir de variables de entorno. Mantener el chequeo de forma de la JWK (EC P-256, con `kid`, privada) que ya hace hoy.
 - [ ] El nombre del archivo deja de describir lo que hace. Renombrarlo a `records-store.ts` o similar.
