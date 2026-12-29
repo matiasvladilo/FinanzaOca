@@ -3,7 +3,7 @@
 import { ChevronDown, Plus } from 'lucide-react';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  CATALOGO_API_PATH, catalogoLimite, type CatalogoEntrada, type CatalogoNombre,
+  CATALOGO_API_PATH, catalogoLimite, catalogoSoloAdmin, type CatalogoEntrada, type CatalogoNombre,
 } from '@/lib/gestion-locales/catalogo-contract';
 import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { controlClass, focusClass } from './facturas/invoice-ui';
@@ -173,7 +173,7 @@ export default function CatalogoSelect({ catalogo, name, label, initialValue, va
         body: JSON.stringify({ catalogo, valor: valor.replace(/\s+/gu, ' ').trim() }),
       });
       if (response.ok) {
-        setAviso('Se agregó y queda pendiente de revisión.');
+        setAviso(catalogoSoloAdmin(catalogo) ? 'Se agregó al catálogo.' : 'Se agregó y queda pendiente de revisión.');
         await cargar();
       } else {
         setAviso('No se pudo agregar. Puede que ya exista.');

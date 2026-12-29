@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, ShieldCheck, Store, Tags, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, ClipboardList, FileText, History, ShieldCheck, Store, Tags, Trash2, Wallet } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import LogoutButton from '@/components/layout/LogoutButton';
 import { getSucursalConfig } from '@/config/sucursales';
@@ -16,11 +16,12 @@ const modules = [
 ];
 
 const administration = { id: 'administracion', title: 'Panel de administración', icon: ShieldCheck, description: 'Revisa solicitudes y gestiona los registros de todas las sucursales.' };
+const gastosFijos = { id: 'gastos-fijos', title: 'Gastos fijos', icon: Wallet, description: 'Carga los gastos fijos del mes por local y el gasto indirecto.' };
 const catalogs = { id: 'catalogos', title: 'Catálogos', icon: Tags, description: 'Aprueba, descarta o fusiona los valores que proponen los locales.' };
 
 export default async function RegistrosPage() {
   const user = await requireAreaSession();
-  const links = user.role === 'admin' ? [administration, ...modules, catalogs] : modules;
+  const links = user.role === 'admin' ? [administration, ...modules, gastosFijos, catalogs] : modules;
   const branch = user.role === 'local' ? user.sucursal?.trim() : undefined;
   const scope = branch ? getSucursalConfig(branch).label ?? branch : 'Todas las sucursales';
 

@@ -71,6 +71,19 @@ test('agregar envía el valor normalizado y avisa que queda pendiente', async ()
   expect(await screen.findByText(/queda pendiente de revisión/i)).toBeInTheDocument();
 });
 
+test('en un catálogo solo de administración avisa que quedó agregado, sin revisión', async () => {
+  mockCatalogo([]);
+  const user = userEvent.setup();
+  render(<CatalogoSelect catalogo="categoria_gasto_fijo" name="categoria" label="Categoría" />);
+  await esperarCatalogo();
+
+  await user.type(screen.getByLabelText('Categoría'), 'ARRIENDO');
+  await user.click(screen.getByRole('button', { name: /Agregar al catálogo/ }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Se agregó al catálogo.');
+  expect(screen.queryByText(/pendiente de revisión/i)).not.toBeInTheDocument();
+});
+
 test('la comparación ignora mayúsculas y espacios repetidos', async () => {
   mockCatalogo([proveedor]);
   const user = userEvent.setup();
