@@ -69,6 +69,8 @@ export async function middleware(req: NextRequest) {
 export const config = {
   matcher: [
     // Aplicar a todas las rutas excepto assets estáticos
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png|.*\\.svg|.*\\.ico).*)',
+    // (el manifest y la imagen de vista previa también: los piden el celular
+    // y los bots de WhatsApp/iMessage, que no tienen sesión)
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|opengraph-image|.*\\.png|.*\\.svg|.*\\.ico).*)',
   ],
 };

@@ -8,7 +8,12 @@ import AsistenteBubble from '@/components/asistente/AsistenteBubble';
 
 const inter = Inter({ subsets: ['latin'] });
 
+// Sin esto la imagen de vista previa sale con una URL de localhost y los
+// celulares no la pueden descargar. Netlify define URL en el build.
+const siteUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.URL || 'http://localhost:3000';
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: 'FinanzasOca — Dashboard Analítico',
   description: 'Dashboard de analítica empresarial para sucursales de panadería',
 };
