@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const DESTINOS = { LAREINA: 'la-reina', PV: 'pv', PT: 'pt', BILBAO: 'bilbao', PRODUCCION: 'produccion', GASTOINDIRECTO: 'indirecto' };
 const MAX_CATEGORIA = 120;
+const ENCABEZADOS_REQUERIDOS = ['categoria', 'monto', 'mes', 'año'];
 const VARIABLES_REQUERIDAS = ['SHEET_GASTO_FIJO_ID', 'GOOGLE_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_PRIVATE_KEY'];
 
 const normalizar = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').trim();
@@ -21,6 +22,25 @@ export function parseMontoPlanilla(valor) {
 export function montoConValor(valor) {
   const limpio = sinFormato(valor);
   return limpio !== '' && !/^0+$/.test(limpio);
+}
+
+/**
+ * Sin un encabezado, toda la pestaña se leería vacía y el cuadre cerraría 0 = 0:
+ * se informa como fallo. Una pestaña sin ninguna fila solo se avisa.
+ */
+export function revisarPestanas(pestanas) {
+  const vacias = [];
+  const faltantes = [];
+  for (const pestana of Object.keys(DESTINOS)) {
+    const raw = pestanas[pestana] ?? [];
+    if (!raw.length) { vacias.push(pestana); continue; }
+    if (!raw.slice(1).some((row) => row.some((c) => String(c ?? '').trim()))) continue;
+    const h = raw[0].map(normalizar);
+    for (const encabezado of ENCABEZADOS_REQUERIDOS) {
+      if (!h.includes(normalizar(encabezado))) faltantes.push({ pestana, encabezado });
+    }
+  }
+  return { vacias, faltantes };
 }
 
 export function filasDesdePestanas(pestanas) {
@@ -104,8 +124,9 @@ function totalesPorPeriodo(filas) {
 
 /**
  * SQL de una sola transacción: importa y, después, verifica dentro de la misma
- * transacción que los importados por destino y mes sumen lo esperado. Si no
- * cuadra, el RAISE aborta todo y no queda nada escrito.
+ * transacción que ningún destino y mes importado tenga ya gastos cargados en el
+ * módulo, y que los importados por destino y mes sumen lo esperado. Si algo de
+ * eso falla, el RAISE aborta todo y no queda nada escrito.
  */
 export function sqlImportacion(filas) {
   const json = JSON.stringify(filas).replace(/'/g, "''");
@@ -116,7 +137,18 @@ DO $cuadre$
 DECLARE
   totales_esperados jsonb := '${esperado}'::jsonb;
   diferencias integer;
+  conflicto text;
 BEGIN
+  SELECT g.destino || ' ' || g.anio || '-' || lpad(g.mes::text, 2, '0') INTO conflicto
+  FROM jsonb_array_elements(totales_esperados) AS x
+  JOIN public.gestion_locales_gastos_fijos g
+    ON g.destino = x ->> 'destino' AND g.anio = (x ->> 'anio')::integer AND g.mes = (x ->> 'mes')::integer
+  WHERE g.origen = 'modulo'
+  ORDER BY g.anio, g.mes, g.destino
+  LIMIT 1;
+  IF conflicto IS NOT NULL THEN
+    RAISE EXCEPTION 'importación de gastos fijos rechazada: % ya tiene gastos cargados en el módulo; se revierte la importación', conflicto;
+  END IF;
   SELECT count(*) INTO diferencias
   FROM (
     WITH esperados AS (
@@ -198,6 +230,20 @@ async function ejecutar(repo) {
     spreadsheetId: process.env.SHEET_GASTO_FIJO_ID, ranges: Object.keys(DESTINOS).map((t) => `${t}!A1:ZZ`),
   });
   const pestanas = Object.fromEntries(Object.keys(DESTINOS).map((t, n) => [t, data.valueRanges?.[n]?.values ?? []]));
+  process.exitCode = procesar(pestanas, salida, process.argv.includes('--aceptar-excluidas'));
+}
+
+/** Revisa lo leído y, si todo cierra, escribe el SQL. Devuelve el código de salida. */
+export function procesar(pestanas, salida, aceptarExcluidas) {
+  const { vacias, faltantes } = revisarPestanas(pestanas);
+  for (const pestana of vacias) console.log(`${pestana}: pestaña vacía.`);
+  if (faltantes.length) {
+    for (const { pestana, encabezado } of faltantes) {
+      console.error(`La pestaña ${pestana} tiene datos pero le falta el encabezado "${encabezado.toUpperCase()}".`);
+    }
+    console.error('No se escribió nada; corrige la planilla.');
+    return 1;
+  }
   const { filas, excluidas } = filasDesdePestanas(pestanas);
   const tabla = cuadre(pestanas, filas);
   console.table(tabla);
@@ -207,16 +253,15 @@ async function ejecutar(repo) {
   const perdidas = excluidas.filter((e) => e.peligrosa);
   if (perdidas.length) {
     console.error(`${perdidas.length} fila(s) con monto que no se importarían. No se escribió nada; corrige la planilla.`);
-    process.exitCode = 1;
-    return;
+    return 1;
   }
-  if (tabla.some((c) => !c.ok) || (excluidas.length && !process.argv.includes('--aceptar-excluidas'))) {
+  if (tabla.some((c) => !c.ok) || (excluidas.length && !aceptarExcluidas)) {
     console.error('El cuadre no cierra o hay filas excluidas sin monto. No se escribió nada. Revisa la tabla; usa --aceptar-excluidas solo si el responsable lo aprobó.');
-    process.exitCode = 1;
-    return;
+    return 1;
   }
   writeFileSync(salida, sqlImportacion(filas), { mode: 0o600, flag: 'wx' });
   console.log(`${filas.length} filas listas en ${salida}. Ejecútalo como dueño de la migración en el proyecto destino.`);
+  return 0;
 }
 
 async function main() {

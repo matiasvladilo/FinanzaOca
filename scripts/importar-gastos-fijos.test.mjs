@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cuadre, filasDesdePestanas, parseMontoPlanilla, rutaPermitida, sqlImportacion } from './importar-gastos-fijos.mjs';
+import { cuadre, filasDesdePestanas, parseMontoPlanilla, procesar, revisarPestanas, rutaPermitida, sqlImportacion } from './importar-gastos-fijos.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const enc = ['LOCAL', 'CATEGORIA', 'MONTO', 'MES', 'AÑO'];
@@ -84,6 +84,46 @@ test('genera un SQL de una transacción: importa y luego verifica el total dentr
   assert.match(sql, /origen = 'importacion'/);
   assert.match(sql, /RAISE EXCEPTION 'cuadre de gastos fijos fallido/);
   assert.match(sql, /END\n\$cuadre\$;\nCOMMIT;\n$/);
+});
+
+test('el SQL aborta antes del cuadre si un destino y mes ya tiene gastos del módulo', () => {
+  const sql = sqlImportacion([{ destino: 'pv', categoria: 'LUZ', monto: 5, anio: 2026, mes: 1, clave: 'PV|2026-1|luz|5|1' }]);
+  const conflicto = sql.indexOf("g.origen = 'modulo'");
+  assert.ok(conflicto > sql.indexOf('DO $cuadre$'));
+  assert.ok(conflicto < sql.indexOf('SELECT count(*) INTO diferencias'));
+  assert.match(sql, /g\.destino = x ->> 'destino' AND g\.anio = \(x ->> 'anio'\)::integer AND g\.mes = \(x ->> 'mes'\)::integer/);
+  assert.match(sql, /g\.destino \|\| ' ' \|\| g\.anio \|\| '-' \|\| lpad\(g\.mes::text, 2, '0'\) INTO conflicto/);
+  assert.match(sql, /RAISE EXCEPTION 'importación de gastos fijos rechazada: % ya tiene gastos cargados en el módulo/);
+});
+
+function correr(t, hojas, aceptarExcluidas = false) {
+  const log = t.mock.method(console, 'log', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'table', () => {});
+  const salida = join(mkdtempSync(join(tmpdir(), 'gf-procesar-')), 'gastos.sql');
+  const codigo = procesar(hojas, salida, aceptarExcluidas);
+  const texto = (m) => m.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+  return { codigo, escrito: existsSync(salida), log: texto(log), error: texto(error) };
+}
+
+for (const [i, encabezado] of ['CATEGORIA', 'MONTO', 'MES', 'AÑO'].entries()) {
+  test(`una pestaña con datos sin el encabezado ${encabezado} hace fallar la corrida, aun aceptando excluidas`, (t) => {
+    const renombrado = enc.map((h) => (h === encabezado ? 'OTRO' : h));
+    const hojas = { ...pestanas, PT: [renombrado, ['X', 'LUZ', '1000', '5', '2026']] };
+    const r = correr(t, hojas, true);
+    assert.equal(r.codigo, 1, String(i));
+    assert.equal(r.escrito, false);
+    assert.match(r.error, new RegExp(`PT tiene datos pero le falta el encabezado "${encabezado}"`));
+  });
+}
+
+test('una pestaña sin ninguna fila se informa como vacía y no es un fallo', (t) => {
+  const hojas = { ...pestanas, BILBAO: [], PT: [['SIN ENCABEZADOS'], ['', ' ']] };
+  assert.deepEqual(revisarPestanas(hojas), { vacias: ['BILBAO'], faltantes: [] });
+  const r = correr(t, hojas, true);
+  assert.equal(r.codigo, 0);
+  assert.equal(r.escrito, true);
+  assert.match(r.log, /BILBAO: pestaña vacía/);
 });
 
 test('rechaza escribir la salida dentro del repositorio, de un worktree, o por enlace simbólico', () => {
