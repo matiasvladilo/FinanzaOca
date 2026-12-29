@@ -44,7 +44,8 @@ import {
   fetchVentasSupabase,
   localDePedidoConectOca,
   type CategoriaRaw,
-} from '@/app/api/produccion-data/route';
+// Las funciones viven en ./handler desde que la ruta quedó como re-export.
+} from '@/app/api/produccion-data/handler';
 import { VENTANA_VELOCIDAD_DIAS, calcularVelocidadDiaria } from '@/lib/data/reposicion';
 import {
   cruzarProveedores,

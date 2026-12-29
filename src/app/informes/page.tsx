@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useContext } from 'react';
 import { getClientSession } from '@/lib/session-client';
+import { ReportPreviewContext } from './preview-context';
 
 // Solo decide qué mostrar en pantalla; el acceso real lo resuelve el backend.
 function getSessionPermissions() {
@@ -116,6 +117,8 @@ interface Proyeccion {
 }
 
 interface ReportData {
+  vistaPrevia?: boolean;
+  origenVentasProduccion?: 'ficticio';
   filters: { fechaDesde: string; fechaHasta: string; sucursal: string; tipo: string };
   generatedAt: string;
   periodoAnterior: { fechaDesde: string; fechaHasta: string };
@@ -1080,7 +1083,7 @@ function ReportDocument({ data, canAccessGastoFijo = true }: { data: ReportData;
 // ── Generador de HTML para exportación ────────────────────────────────────────
 
 function esc(s: string | number) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 function fmtHTML(n: number) {
@@ -1102,7 +1105,7 @@ function badge(delta: number, isPp = false) {
 
 function fdHTML(iso: string) {
   const p = iso.split('-');
-  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+  return esc(p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso);
 }
 
 function buildReportHTML(data: ReportData): string {
@@ -1210,13 +1213,13 @@ function buildReportHTML(data: ReportData): string {
       `<tr style="background:${i%2===1?'#f8fafc':'#ffffff'}">
         <td style="font-weight:500">${esc(l.local)}</td>
         <td class="right" style="font-weight:700">${esc(fmtHTML(l.monto))}</td>
-        <td class="right" style="font-weight:600;color:#dc2626">${l.pct}%</td>
+        <td class="right" style="font-weight:600;color:#dc2626">${esc(l.pct)}%</td>
       </tr>`).join('');
     const tipoRows = mermaData.porTipo.map((t, i) =>
       `<tr style="background:${i%2===1?'#f8fafc':'#ffffff'}">
         <td style="font-weight:500">${esc(t.tipo)}</td>
         <td class="right" style="font-weight:700">${esc(fmtHTML(t.monto))}</td>
-        <td class="right" style="font-weight:600;color:#dc2626">${t.pct}%</td>
+        <td class="right" style="font-weight:600;color:#dc2626">${esc(t.pct)}%</td>
       </tr>`).join('');
     return `
     <div class="section avoid-break">
@@ -1507,7 +1510,9 @@ td{padding:11px 16px;border-bottom:1px solid #e2e8f0;color:#0f172a}
       <div>
         <div class="header-brand">FinanzasOca</div>
         <div class="header-title">Informe de Gestión</div>
-        <div class="header-sub">Reporte ejecutivo de gestión financiera</div>
+        <div class="header-sub">${data.vistaPrevia
+          ? `Vista previa de staging${data.origenVentasProduccion === 'ficticio' ? ' · Ventas de Producción ficticias' : ''}`
+          : 'Reporte ejecutivo de gestión financiera'}</div>
       </div>
       <div class="header-right">
         <div class="header-dates">${fdHTML(data.filters.fechaDesde)} — ${fdHTML(data.filters.fechaHasta)}</div>
@@ -1546,7 +1551,7 @@ td{padding:11px 16px;border-bottom:1px solid #e2e8f0;color:#0f172a}
         <tbody>
           ${proyeccion.porSucursal.map((s, i) => `
           <tr style="background:${i % 2 === 0 ? '#ffffff' : '#f8fafc'}">
-            <td style="font-weight:600">${s.nombre}</td>
+            <td style="font-weight:600">${esc(s.nombre)}</td>
             <td class="right">${fmtHTML(s.ventasActuales)}</td>
             <td class="right" style="color:#475569">${fmtHTML(s.promedioDiario)}</td>
             <td class="right" style="font-weight:700;color:#1d4ed8">${fmtHTML(s.ventasProyectadasMes)}</td>
@@ -1610,6 +1615,8 @@ export default function InformesPage() {
   const [loading, setLoading] = useState(false);
   const [loadingAI, setLoadingAI] = useState(false);
   const [reportData, setReportData] = useState<ReportData | null>(null);
+  const isolated = useContext(ReportPreviewContext);
+  const vistaPrevia = isolated || reportData?.vistaPrevia === true;
   const [reportHTML, setReportHTML] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -1618,12 +1625,13 @@ export default function InformesPage() {
   const [canAccessGastoFijo, setCanAccessGastoFijo] = useState(true);
   useEffect(() => { setCanAccessGastoFijo(getSessionPermissions().canAccessGastoFijo); }, []);
 
-  const sucursales = ['', 'PV', 'La Reina', 'PT', 'Bilbao'];
+  const sucursales = ['', 'PV', 'La Reina', 'PT', 'Bilbao', ...(isolated ? ['Producción'] : [])];
 
   const generateReport = useCallback(async () => {
     setLoading(true);
     setError('');
     setReportData(null);
+    setReportHTML(null);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60_000); // 60s timeout
     try {
@@ -1638,8 +1646,9 @@ export default function InformesPage() {
       const data = await res.json();
       if (!data.ok) { setError(data.error ?? 'Error al generar informe'); return; }
       const rd: ReportData = { ...data, aiAnalysis: null };
+      const html = buildReportHTML(rd);
       setReportData(rd);
-      setReportHTML(buildReportHTML(rd));
+      setReportHTML(html);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') {
         setError('La generación tardó demasiado. Intenta de nuevo.');
@@ -1653,7 +1662,7 @@ export default function InformesPage() {
   }, [fechaDesde, fechaHasta, sucursal]);
 
   const generateAI = useCallback(async () => {
-    if (!reportData) return;
+    if (!reportData || vistaPrevia) return;
     setLoadingAI(true);
     try {
       const res = await fetch('/api/informes/ai-analysis', {
@@ -1688,7 +1697,7 @@ export default function InformesPage() {
     } finally {
       setLoadingAI(false);
     }
-  }, [reportData]);
+  }, [reportData, vistaPrevia]);
 
   const exportPDF = useCallback(() => {
     if (!reportHTML) return;
@@ -1714,7 +1723,9 @@ export default function InformesPage() {
         </div>
         <div>
           <h1 className="text-xl font-bold" style={{ color: 'var(--text)' }}>Informes</h1>
-          <p className="text-sm" style={{ color: 'var(--text-3)' }}>Genera y exporta informes ejecutivos con análisis de IA</p>
+          <p className="text-sm" style={{ color: 'var(--text-3)' }}>
+            {vistaPrevia ? 'Vista previa de staging · Envío de correo desactivado' : 'Genera y exporta informes ejecutivos con análisis de IA'}
+          </p>
         </div>
       </div>
 
@@ -1806,14 +1817,14 @@ export default function InformesPage() {
             Descargar informe
           </button>
 
-          <button
+          {!vistaPrevia && <button
             onClick={() => setShowEmailModal(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border hover:opacity-80 transition-opacity"
             style={{ background: 'var(--card)', borderColor: 'var(--border-2)', color: 'var(--text)' }}
           >
             <Mail className="w-4 h-4 text-blue-500" />
             Enviar por correo
-          </button>
+          </button>}
         </div>
       )}
 
@@ -1822,6 +1833,7 @@ export default function InformesPage() {
         <div className="mb-6 rounded-xl" style={{ border: '1px solid var(--border)', boxShadow: 'var(--card-shadow)', overflowX: 'auto', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
           <iframe
             ref={iframeRef}
+            title="Informe de gestión"
             srcDoc={reportHTML}
             style={{ width: '100%', minHeight: 400, display: 'block', border: 'none' }}
             onLoad={() => {
@@ -1842,15 +1854,17 @@ export default function InformesPage() {
         >
           <FileText className="w-12 h-12 mx-auto mb-4 opacity-20" style={{ color: 'var(--text)' }} />
           <p className="font-medium mb-1" style={{ color: 'var(--text)' }}>Selecciona un período y genera tu informe</p>
-          <p className="text-sm" style={{ color: 'var(--text-3)' }}>El informe incluirá KPIs, comparaciones, insights automáticos y análisis de IA</p>
+          <p className="text-sm" style={{ color: 'var(--text-3)' }}>
+            {vistaPrevia ? 'El informe incluirá indicadores y comparaciones del período' : 'El informe incluirá KPIs, comparaciones, insights automáticos y análisis de IA'}
+          </p>
         </div>
       )}
 
       {/* Panel de automatización */}
-      <AutomationPanel />
+      {!vistaPrevia && <AutomationPanel />}
 
       {/* Modal de email */}
-      {showEmailModal && reportData && (
+      {!vistaPrevia && showEmailModal && reportData && (
         <EmailModal reportData={reportData} onClose={() => setShowEmailModal(false)} />
       )}
     </main>

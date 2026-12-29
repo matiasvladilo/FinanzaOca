@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getReportSettings, setReportSettings } from '@/lib/report-settings';
+import { isIsolatedWorkspace } from '@/lib/gestion-locales/analysis-preview';
 
 // force-dynamic + no-store: este valor lo puede cambiar cualquier admin en
 // cualquier momento y el cron lo lee para decidir si manda el correo o no —
@@ -25,6 +26,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'No autorizado' }, { status: 403 });
   }
 
+  if (isIsolatedWorkspace()) {
+    return NextResponse.json({
+      ok: true, vistaPrevia: true, settings: { weeklyEnabled: false, monthlyEnabled: false },
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const settings = await getReportSettings();
   return NextResponse.json({ ok: true, settings }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -34,6 +40,9 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   if (auth.user.role !== 'admin') {
     return NextResponse.json({ ok: false, error: 'No autorizado' }, { status: 403 });
+  }
+  if (isIsolatedWorkspace()) {
+    return NextResponse.json({ ok: false, vistaPrevia: true, error: 'La configuración de envíos está deshabilitada en la vista de pruebas.' }, { status: 409 });
   }
 
   try {

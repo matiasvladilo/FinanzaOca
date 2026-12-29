@@ -38,6 +38,7 @@ export interface MedioPago {
 
 export interface CierreCajaResponse {
   ok: boolean;
+  ventasEnTransicion?: 'error';
   kpi: CierreCajaKPI | null;
   chartData: CierreCajaChartPoint[];
   porLocal: Record<string, LocalSlice>;
@@ -56,10 +57,11 @@ export interface CierreCajaResponse {
 
 // ── Ventas / Gastos (/api/ventas) ─────────────────────────────────────────────
 
+// Sin ingresos ni margen: /api/ventas solo lee la pestaña "Facturas". Las
+// ventas vienen de los cierres de caja y el margen se calcula donde se las
+// tiene (tablero, Ventas e Informes).
 export interface VentasKPI {
   totalGastos: number;
-  totalIngresos: number;
-  margen: number;
   totalTransacciones: number;
 }
 
@@ -68,6 +70,9 @@ export interface VentasChartPoint {
   ventas: number;
   gastos: number;
 }
+
+export type GastosEnTransicion = 'prueba' | 'activo' | 'error';
+export type OrigenGasto = 'sheets' | 'supabase' | 'traspaso';
 
 export interface SucursalSlice {
   ventas: number;
@@ -84,7 +89,8 @@ export interface VentasResponse {
   porSucursal: Record<string, SucursalSlice>;
   topProveedores: { nombre: string; monto: number }[];
   porMedioPago: Record<string, number>;
-  registrosDiariosGastos: { fecha: string; sucursal: string; monto: number }[];
+  registrosDiariosGastos: { fecha: string; sucursal: string; monto: number; origenDatos?: OrigenGasto }[];
+  gastosEnTransicion?: GastosEnTransicion;
   /**
    * Variante "fin de mes" de los agregados de gastos: las mismas cifras pero
    * sin recortar en el día de hoy (incluye facturas con vencimiento futuro).

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The Next overlay otherwise covers the mobile area switcher in the staging preview.
+  ...(process.env.GESTION_LOCALES_STAGING_RELAY === '1' ? { devIndicators: false } : {}),
 };
 
 export default nextConfig;

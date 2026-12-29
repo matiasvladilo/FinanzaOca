@@ -129,8 +129,8 @@ export function topProveedores(
   gastos: GastoFactura[],
   limite = 8,
 ): { nombre: string; monto: number }[] {
-  const montos: Record<string, number> = {};
-  const nombres: Record<string, string> = {};
+  const montos: Record<string, number> = Object.create(null);
+  const nombres: Record<string, string> = Object.create(null);
   for (const r of gastos) {
     if (!r.proveedor) continue;
     const canonico = normalizeProveedorName(r.proveedor);

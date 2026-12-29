@@ -4,7 +4,9 @@
  *
  * Query params:
  *   type    "daily" | "weekly" | "monthly"
- *   secret  CRON_SECRET (requerido para autorización)
+ * El secreto viaja solo en la cabecera x-cron-secret. No se acepta por query
+ * string: los parámetros de URL quedan registrados en logs de acceso, CDN y
+ * cabeceras Referer.
  *
  * Env vars requeridas:
  *   CRON_SECRET            Token secreto para autorizar la llamada
@@ -14,9 +16,14 @@
  *   NEXT_PUBLIC_BASE_URL   Base URL de la app (default: http://localhost:3000)
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { toLocalISODate } from '@/lib/date-utils';
 import { getReportSettings } from '@/lib/report-settings';
+import { requireAuth } from '@/lib/auth-api';
+import { SESSION_COOKIE } from '@/lib/session-cookies';
+import { isIsolatedWorkspace, usesAnalysisFixtures } from '@/lib/gestion-locales/analysis-preview';
+import { recordsReply } from '@/lib/gestion-locales/records-api';
 
 // Forzar runtime Node (no Edge) y más tiempo de ejecución: esta ruta orquesta
 // generate + ai-analysis + 2 envíos de Resend en cadena, y el default de
@@ -27,6 +34,7 @@ export const maxDuration = 60;
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 type CronType = 'daily' | 'weekly' | 'monthly';
+const validTypes: CronType[] = ['daily', 'weekly', 'monthly'];
 
 interface DateRange {
   fechaDesde: string;
@@ -50,12 +58,6 @@ interface AiAnalysisResponse {
   ok: boolean;
   error?: string;
   analysis?: Record<string, unknown>;
-}
-
-interface SendEmailResponse {
-  ok: boolean;
-  error?: string;
-  messageId?: string;
 }
 
 // ── Hora real de Chile, para el doble disparo de netlify.toml ───────────────
@@ -133,11 +135,48 @@ function buildCronDateRange(type: CronType): DateRange {
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 
+/**
+ * Compara el secreto en tiempo constante. Se contrastan digests SHA-256 para
+ * que la verificación tampoco dependa del largo de la cabecera recibida.
+ */
+function matchesCronSecret(received: string, expected: string) {
+  if (!received || !expected) return false;
+  return timingSafeEqual(
+    createHash('sha256').update(received).digest(),
+    createHash('sha256').update(expected).digest(),
+  );
+}
+
+async function previewCron(req: NextRequest, type: CronType) {
+  const auth = await requireAuth(req);
+  if (auth instanceof NextResponse) return auth;
+  if (auth.user.role !== 'admin') return recordsReply({ ok: false, error: 'La vista previa del cron requiere un administrador.' }, 403);
+  if (!usesAnalysisFixtures()) return recordsReply({ ok: false, error: 'La vista previa del cron no está configurada.' }, 503);
+  if (!validTypes.includes(type)) return recordsReply({ ok: false, error: 'Usa daily, weekly o monthly.' }, 400);
+
+  const dates = buildCronDateRange(type);
+  const url = new URL('/api/informes/generate', req.url);
+  url.search = new URLSearchParams({ ...dates, tipo: type }).toString();
+  const reportRequest = new NextRequest(url);
+  const session = req.cookies.get(SESSION_COOKIE)?.value;
+  if (session) reportRequest.cookies.set(SESSION_COOKIE, session);
+
+  const { GET: generate } = await import('../generate/route');
+  const response = await generate(reportRequest);
+  if (!response.ok) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, response.status);
+  const reportData = await response.json() as GenerateResponse;
+  if (!reportData.ok) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, 503);
+
+  return recordsReply({ ok: true, type, ...dates, vistaPrevia: true, sentAdmin: 0, sentUsuario: 0, hasAiAnalysis: false, reportData });
+}
+
 export async function GET(req: NextRequest) {
+  const isolated = isIsolatedWorkspace();
   try {
     const { searchParams } = new URL(req.url);
     const type   = (searchParams.get('type') ?? 'daily') as CronType;
-    const secret = searchParams.get('secret') ?? '';
+    const secret = req.headers.get('x-cron-secret') ?? '';
+    if (isolated) return await previewCron(req, type);
 
     // 1. Validar token secreto
     const cronSecret = process.env.CRON_SECRET;
@@ -148,7 +187,7 @@ export async function GET(req: NextRequest) {
         { status: 500 },
       );
     }
-    if (secret !== cronSecret) {
+    if (!matchesCronSecret(secret, cronSecret)) {
       return NextResponse.json(
         { ok: false, error: 'No autorizado' },
         { status: 401 },
@@ -156,7 +195,6 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Validar tipo
-    const validTypes: CronType[] = ['daily', 'weekly', 'monthly'];
     if (!validTypes.includes(type)) {
       return NextResponse.json(
         { ok: false, error: `Tipo inválido: "${type}". Use daily, weekly o monthly.` },
@@ -167,7 +205,10 @@ export async function GET(req: NextRequest) {
     // 2.5. Respetar el interruptor real de encendido/apagado (solo aplica a
     // semanal/mensual — diario no tiene cron programado, per netlify.toml).
     if (type === 'weekly' || type === 'monthly') {
-      const settings = await getReportSettings();
+      const settings = await getReportSettings({ requireStore: true }).catch(() => null);
+      if (!settings) {
+        return NextResponse.json({ ok: false, error: 'No se pudo consultar la configuración de informes' }, { status: 503 });
+      }
       const enabled = type === 'weekly' ? settings.weeklyEnabled : settings.monthlyEnabled;
       if (!enabled) {
         console.log(`[cron] Informe ${type} desactivado desde la configuración — no se envía`);
@@ -217,6 +258,7 @@ export async function GET(req: NextRequest) {
     // Luego quitamos gastoFijoData antes de enviar a destinatarios no-admin.
     const generateRes = await fetch(generateUrl.toString(), {
       headers: { 'x-cron-secret': cronSecret, 'x-cron-role': 'admin' },
+      redirect: 'error',
     });
     if (!generateRes.ok) {
       const errText = await generateRes.text();
@@ -228,7 +270,7 @@ export async function GET(req: NextRequest) {
     }
 
     const reportData = (await generateRes.json()) as GenerateResponse;
-    if (!reportData.ok) {
+    if (!reportData.ok || reportData.vistaPrevia === true) {
       return NextResponse.json(
         { ok: false, error: reportData.error ?? 'Error desconocido en generate' },
         { status: 502 },
@@ -240,6 +282,7 @@ export async function GET(req: NextRequest) {
     try {
       const aiRes = await fetch(`${baseUrl}/api/informes/ai-analysis`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
         body: JSON.stringify({
           filters:      reportData.filters,
@@ -278,37 +321,34 @@ export async function GET(req: NextRequest) {
     const subject = `Nuevo informe ${typeLabels[type].toLowerCase()} de La Oca — ${dateLabel}`;
 
     const fullReport   = { ...reportData, aiAnalysis };
-    // Para no-admin: quitamos gastoFijoData
-    const { gastoFijoData: _gf, ...reportSinGastoFijo } = fullReport as typeof fullReport & { gastoFijoData?: unknown };
+    const { gastoFijoData: _gf, gastoIndirectoData: _gi, ...reportUsuario } =
+      fullReport as typeof fullReport & { gastoFijoData?: unknown; gastoIndirectoData?: unknown };
     void _gf;
+    void _gi;
 
-    const sendEmail = async (recipients: string[], data: unknown) => {
-      const res = await fetch(`${baseUrl}/api/informes/send-email`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-        body: JSON.stringify({ recipients, subject, reportData: data }),
-      });
-      return res.json() as Promise<SendEmailResponse>;
+    const sendEmail = async (group: 'admin' | 'usuario', recipients: string[], data: unknown) => {
+      if (recipients.length === 0) return 0;
+      try {
+        const res = await fetch(`${baseUrl}/api/informes/send-email`, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
+          body: JSON.stringify({ recipients, subject, reportData: data }),
+        });
+        if (res.ok && (await res.json())?.ok === true) {
+          console.log(`[cron] Informe (${group}) enviado a ${recipients.length} destinatario(s)`);
+          return recipients.length;
+        }
+      } catch {
+        // El fallo de un grupo permite intentar la entrega al otro.
+      }
+      console.error(`[cron] No se pudo confirmar la entrega al grupo ${group}`);
+      return 0;
     };
 
-    const results: SendEmailResponse[] = [];
-
-    if (recipientsAdmin.length > 0) {
-      const r = await sendEmail(recipientsAdmin, fullReport);
-      if (!r.ok) console.error('[cron] Error enviando a admins:', r.error);
-      else console.log(`[cron] Informe (admin) enviado a ${recipientsAdmin.length} destinatario(s)`);
-      results.push(r);
-    }
-
-    if (recipientsUsuario.length > 0) {
-      const r = await sendEmail(recipientsUsuario, reportSinGastoFijo);
-      if (!r.ok) console.error('[cron] Error enviando a usuarios:', r.error);
-      else console.log(`[cron] Informe (usuario) enviado a ${recipientsUsuario.length} destinatario(s)`);
-      results.push(r);
-    }
-
-    const anyFailed = results.some(r => !r.ok);
-    if (anyFailed && results.every(r => !r.ok)) {
+    const sentAdmin = await sendEmail('admin', recipientsAdmin, fullReport);
+    const sentUsuario = await sendEmail('usuario', recipientsUsuario, reportUsuario);
+    if (sentAdmin + sentUsuario === 0) {
       return NextResponse.json(
         { ok: false, error: 'Todos los envíos fallaron' },
         { status: 502 },
@@ -320,12 +360,14 @@ export async function GET(req: NextRequest) {
       type,
       fechaDesde: dateRange.fechaDesde,
       fechaHasta: dateRange.fechaHasta,
-      sentAdmin:   recipientsAdmin.length,
-      sentUsuario: recipientsUsuario.length,
+      sentAdmin,
+      sentUsuario,
+      ...(sentAdmin < recipientsAdmin.length || sentUsuario < recipientsUsuario.length ? { partial: true } : {}),
       hasAiAnalysis: !!aiAnalysis,
       executedAt: new Date().toISOString(),
     });
   } catch (error: unknown) {
+    if (isolated) return recordsReply({ ok: false, error: 'No se pudo generar la vista previa del informe.' }, 503);
     const message = error instanceof Error ? error.message : 'Error desconocido';
     console.error('[cron] Error inesperado:', message);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

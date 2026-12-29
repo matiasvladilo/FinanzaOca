@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, SESSION_UI_COOKIE } from '@/lib/session-cookies';
 import { verifySession } from '@/lib/session';
+import { INVOICE_API_PATH } from '@/lib/gestion-locales/invoice-contract';
+import { TRANSFER_API_PATH } from '@/lib/gestion-locales/transfer-contract';
+import { CASH_API_PATH } from '@/lib/gestion-locales/cash-contract';
+import { HISTORY_API_PATH } from '@/lib/gestion-locales/history-contract';
+import { CATALOGO_API_PATH } from '@/lib/gestion-locales/catalogo-contract';
+import { MERMA_API_PATH } from '@/lib/gestion-locales/merma-contract';
+import { ADMIN_API_PATH, ADMIN_CONSOLIDATE_PATH } from '@/lib/gestion-locales/admin-contract';
+import { GASTO_FIJO_API_PATH } from '@/lib/gestion-locales/gasto-fijo-contract';
+import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
   '/login',
@@ -15,6 +24,10 @@ const PUBLIC_PATHS = [
   '/api/informes/send-email',
   '/api/informes/ai-analysis',
 ];
+const RECORD_APIS = new Set([
+  INVOICE_API_PATH, TRANSFER_API_PATH, CASH_API_PATH, HISTORY_API_PATH, MERMA_API_PATH, CATALOGO_API_PATH, ADMIN_API_PATH,
+  ADMIN_CONSOLIDATE_PATH, GASTO_FIJO_API_PATH,
+]);
 
 /** Redirige a /login limpiando las dos cookies de sesión. */
 function toLogin(req: NextRequest) {
@@ -27,6 +40,9 @@ function toLogin(req: NextRequest) {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // El handler verifica la sesión y devuelve errores JSON en lugar de redirecciones.
+  if (RECORD_APIS.has(pathname)) return NextResponse.next();
+
   // Permitir rutas públicas
   if (PUBLIC_PATHS.some(p => pathname.startsWith(p))) {
     return NextResponse.next();
@@ -37,7 +53,13 @@ export async function middleware(req: NextRequest) {
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return toLogin(req);
 
-  // Rol 'local': solo puede acceder a /ventas y sus APIs
+  if (pathname === AREAS_PATH || isRecordsPath(pathname)) {
+    return canChooseArea(user)
+      ? NextResponse.next()
+      : NextResponse.redirect(new URL(financePath(user.role), req.url));
+  }
+
+  // En análisis, el rol 'local' conserva /ventas y sus APIs.
   if (user.role === 'local') {
     const isAllowed =
       pathname.startsWith('/ventas') ||

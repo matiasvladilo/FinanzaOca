@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateCredentials, SESSION_COOKIE, SESSION_UI_COOKIE, SessionUser } from '@/lib/auth';
 import { signSession, SESSION_TTL_SECONDS } from '@/lib/session';
+import { AREAS_PATH, canChooseArea, financePath } from '@/lib/area-navigation';
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
     }
 
     const secure = process.env.NODE_ENV === 'production';
-    const res = NextResponse.json({ ok: true });
+    const redirectTo = canChooseArea(session) ? AREAS_PATH : financePath(session.role);
+    const res = NextResponse.json({ ok: true, redirectTo });
 
     // Credencial real: firmada y fuera del alcance de JavaScript.
     res.cookies.set(SESSION_COOKIE, token, {

@@ -6,7 +6,7 @@
  * una tarjeta blanca centrada con el formulario. Simple a propósito.
  *
  * La lógica de autenticación no cambia: POST /api/auth/login y, si responde
- * ok, navegación completa a "/" para que el middleware lea la cookie nueva.
+ * ok, navegación completa al destino que devuelve el servidor para leer la cookie nueva.
  */
 
 import { useState } from 'react';
@@ -36,7 +36,7 @@ export default function LoginPage() {
         setErrorMsg(data.message ?? 'Credenciales incorrectas');
         setLoading(false);
       } else {
-        window.location.href = '/';
+        window.location.assign(data.redirectTo ?? '/');
       }
     } catch {
       setErrorMsg('Error de conexión');

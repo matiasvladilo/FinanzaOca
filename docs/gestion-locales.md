@@ -135,11 +135,13 @@ Acceso a la plataforma actual, manteniendo:
 - filtros, informes y comparaciones;
 - restricciones vigentes que no contradigan esta especificación.
 
-La pantalla de selección es una ruta nueva y neutral. La ruta `/` y las demás rutas financieras no deben reutilizarse para reconstruir o duplicar el dashboard. El nombre final de la nueva ruta debe definirse al implementar; una opción coherente es `/areas`.
+La pantalla de selección se encuentra en `/areas`. El administrador abre el análisis en `/` y el usuario de local lo abre en `/ventas`. Ingreso de registros tiene su espacio en `/registros`. Los roles heredados `usuario` y `produccion` conservan sus respectivas entradas en `/` y `/produccion`.
 
 ### 4.2 Selector permanente
 
 Ambas áreas deben ofrecer un selector persistente que permita cambiar entre **Ingreso de registros** y **Análisis financiero** sin cerrar sesión.
+
+El selector está en la barra lateral de escritorio y en la navegación inferior móvil. Al pasar de análisis a registros, pide confirmar porque algunos filtros transitorios pueden restablecerse.
 
 Requisitos:
 
@@ -167,7 +169,7 @@ Los administradores y usuarios de local pueden ingresar a cualquiera de las dos 
 | Merma | Crear, ver y gestionar toda | Crear, ver y gestionar la de su sucursal |
 | Ver traspasos | Todos | Solo si su sucursal es origen o destino |
 | Crear traspaso | Para cualquier origen autorizado | Con su sucursal como origen |
-| Confirmar traspaso | Según facultad administrativa | Solo cuando su sucursal es destino |
+| Confirmar traspaso | Reabre el período si es necesario | Solo cuando su sucursal es destino |
 | Observar discrepancia | Cualquier traspaso | Solo si su sucursal participa |
 | Cancelar o corregir | Según reglas administrativas y período | Solicitar; no eliminar definitivamente |
 | Ver historial y auditoría | Todas las sucursales | Registros visibles de su sucursal y traspasos participantes |
@@ -249,6 +251,14 @@ Ambas fuentes deben consolidarse mediante una capa de normalización que:
 - no modifique las planillas históricas de producción;
 - no aplique retroactivamente la nueva fórmula de traspasos a períodos históricos ya ajustados manualmente.
 
+En la vista aislada de Análisis, cada local con corte configurado toma las facturas y los cierres de la demostración de Sheets anteriores al corte. Desde ese día, inclusive, toma los registros de Supabase staging. Las ventas de los indicadores provienen de Cierre de Caja. Los importes de las facturas conservan su proveedor y medio de pago.
+
+La configuración `GESTION_LOCALES_CORTE_GASTOS` admite `pv`, `pt`, `la-reina`, `bilbao` y `produccion`. Los locales sin fecha configurada conservan la lectura histórica y sus traspasos quedan fuera de esta transición. En el worktree de pruebas se usaron el 1 de septiembre de 2026 para La Reina y Producción, y el 3 de septiembre para Bilbao. Estas fechas pertenecen a la demostración.
+
+El análisis de Producción conserva su agregado propio. En staging combina el costo histórico ficticio con facturas, mermas y el lado correspondiente de los traspasos confirmados. Las ventas de ConectOca y Pan Externo se simulan y se identifican en pantalla. El perfil existente de Producción recibe un permiso de lectura de corta duración, limitado al análisis de su sucursal.
+
+La vista previa de informes reutiliza los cierres, gastos, mermas y ajustes de staging. El cron de prueba genera el informe correspondiente al período sin llamar a servicios externos. Los envíos, el análisis externo y los cambios de configuración de correo están deshabilitados en el entorno aislado.
+
 Planillas identificadas:
 
 - `PLANILLA.PV.G`;
@@ -266,23 +276,36 @@ Campos compatibles con la estructura histórica:
 - local;
 - fecha;
 - tipo: ingreso o gasto;
-- subtipo de documento;
+- subtipo fijo de documento: Factura;
 - proveedor;
-- número de cheque;
-- medio de pago;
+- número de cheque (obligatorio para Cheque);
+- medio de pago: Cheque, Transferencia o Tarjeta. Puede quedar sin definir;
 - total factura;
-- fecha de emisión;
+- fecha de vencimiento (campo `fecha_emision`);
 - estado o información de pago;
 - número de factura;
 - mes.
 
 Reglas:
 
-- La factura se ingresa por su monto original completo.
-- Los traspasos no se descuentan manualmente del monto de la factura.
-- Se validan duplicidades.
+- La factura se registra como gasto por su monto original completo.
+- Un traspaso confirmado ajusta el gasto de ambos locales y conserva íntegro el monto de la factura y del pago.
+- El análisis conserva el importe registrado de los documentos históricos, incluidos los etiquetados como `INGRESO`.
+- El campo `fecha_emision` contiene la **fecha de vencimiento**, es obligatorio y determina el mes financiero: el negocio se mide por caja, así que el gasto se imputa por cobro y no por recepción. El identificador conserva el nombre `fecha_emision` porque replica la columna `FECHA_EMITIDA` de la planilla histórica de Ventas, que ya usaba ese nombre para el vencimiento. En la interfaz se muestra como «Fecha de vencimiento».
+- El campo `fecha` es la **fecha de ingreso**: cuándo llega el producto. No influye en el mes financiero. En la interfaz se muestra como «Fecha de ingreso».
+- Se validan duplicidades de folio por sucursal, tipo y proveedor, normalizando espacios y mayúsculas.
+- El subtipo se asigna automáticamente. El número de cheque se guarda como texto para conservar los ceros iniciales. El formulario solo lo muestra y exige al seleccionar Cheque.
 - Debe existir trazabilidad y vínculo con los traspasos financieros.
 - El usuario local solo opera sobre facturas de su sucursal, validado en servidor y base de datos.
+
+### 8.1 Correcciones, anulaciones y períodos
+
+- El usuario de local puede solicitar una corrección o anulación en su sucursal, con un motivo obligatorio. Cada factura puede tener una solicitud pendiente.
+- El administrador puede corregir, anular y restaurar facturas. Ante una solicitud, puede efectuar la acción solicitada o rechazarla, siempre con motivo.
+- Una factura anulada conserva el folio y el historial. Su restauración queda registrada como un movimiento nuevo.
+- Los períodos son meses calendario de emisión y empiezan abiertos. El administrador los cierra o reabre con motivo y auditoría.
+- La corrección valida tanto el período original como el de la nueva fecha de emisión. Corregir, anular o restaurar en un período cerrado requiere autorización explícita del administrador y deja constancia en el historial. Para crear una factura nueva en un mes cerrado se debe reabrir el período.
+- Desde el listado se abre el detalle con el actor, la fecha, el motivo y los valores anteriores y nuevos de cada cambio. Hay paginación y un filtro de solicitudes pendientes. Las revisiones impiden sobrescribir una factura que cambió desde que se abrió.
 
 ## 9. Traspasos financieros
 
@@ -300,6 +323,8 @@ Resultado:
 - gasto consolidado de La Oca: $1.000.000.
 
 Se permiten múltiples traspasos asociados a una factura, siempre que la suma confirmada y reservada no supere el importe disponible.
+
+El local de origen puede buscar la factura por número completo o parcial. Los resultados muestran el proveedor, el folio, el vencimiento y el monto para distinguir folios que coinciden. Los participantes pueden consultar esos cuatro datos tal como quedaron al momento de solicitar el traspaso. Para los traspasos anteriores a esta función se muestran los valores disponibles al habilitarla.
 
 ### 9.2 Tipo B: traspaso interno
 
@@ -332,6 +357,10 @@ El receptor confirma el traspaso o informa una discrepancia. Solo los traspasos 
 
 La confirmación debe ser una operación atómica e idempotente: ajusta ambos locales una sola vez o no ajusta ninguno.
 
+En la vista de Traspasos, el local de origen registra el movimiento y puede volver a enviar uno observado. Los locales participantes pueden observar un traspaso pendiente. La confirmación corresponde al local de destino. Un administrador puede cancelar un traspaso, incluido uno confirmado. Cada acción guarda el motivo y el actor. Un traspaso cancelado libera el saldo reservado.
+
+En el historial de cada local, la vista **Por aceptar** muestra las solicitudes pendientes que recibió esa sucursal.
+
 ### 9.5 Fórmula financiera
 
 ```text
@@ -344,9 +373,11 @@ Gasto ajustado = gastos originales
 
 El gasto consolidado de la empresa no cambia por un traspaso entre sucursales incluidas en el mismo consolidado. El control de cheques conserva el monto original pagado.
 
+En staging, Traspasos muestra los ajustes confirmados por mes y sucursal. El tablero, Ventas y Factor Índice incorporan ambos lados de un traspaso cuando su fecha de imputación alcanza el corte de ambos locales. Los ajustes entran en las series financieras diarias y mensuales. El ranking por proveedor, los medios de pago y los cheques siguen mostrando importes de facturas.
+
 ### 9.6 Fecha de imputación y períodos
 
-Si un traspaso se registra el 30 de noviembre y se confirma el 2 de diciembre, se imputa al 30 de noviembre en ambos locales si el período sigue abierto. Si está cerrado, se requiere autorización administrativa y una auditoría explícita del ajuste.
+Si un traspaso se registra el 30 de noviembre y se confirma el 2 de diciembre, se imputa al 30 de noviembre en ambos locales si el período sigue abierto. Si está cerrado, administración debe reabrirlo con motivo antes de que el destino confirme.
 
 ## 10. Cierre de caja
 
@@ -361,7 +392,15 @@ Campos base:
 - total de ventas;
 - mes.
 
-El total se calcula automáticamente. Antes de cerrar el modelo definitivo se deben revisar las particularidades de cada sucursal y el parser existente.
+El formulario de Cierre de Caja está disponible en el entorno aislado. Se admite un cierre por sucursal y día, incluidos los días sin ventas. Efectivo final, tarjetas y transferencias se registran en pesos chilenos enteros y no negativos. Supabase calcula la suma y el mes a partir de los datos guardados.
+
+La sesión existente identifica al actor de auditoría. El responsable se prellena a partir de la sesión y se puede editar. El alta y su evento de auditoría se guardan juntos, con bloqueo de períodos cerrados y protección contra duplicados por sucursal y fecha. Repetir el mismo envío devuelve el cierre original.
+
+El administrador registra y consulta cierres de todas las sucursales. El usuario de local opera en su sucursal asignada. El servidor y las políticas de Supabase aplican este alcance. El historial de cierres permite filtrar por mes y por sucursal según rol.
+
+Los usuarios de local pueden solicitar una corrección o anulación. El administrador puede corregir, anular, restaurar o rechazar una solicitud con un motivo registrado. La revisión exige partir de la versión vigente. Los cierres anulados se conservan en el historial y salen de los indicadores de staging hasta que se restauran.
+
+El tablero, Ventas y Factor Índice de la vista aislada incorporan los cierres de staging para La Reina y Bilbao desde sus cortes de prueba. El registro admite todas las sucursales existentes. Las sucursales sin corte conservan la lectura histórica en Análisis. [Datos para repetir la demostración](superpowers/plans/2026-11-27-gestion-locales-cierre-caja.md)
 
 ## 11. Merma
 
@@ -374,16 +413,17 @@ Campos base:
 - mes;
 - local asociado.
 
-Debe mantener compatibilidad con los indicadores actuales y aplicar el alcance de sucursal en servidor y RLS.
+El alta registra montos positivos en pesos chilenos enteros. Se ingresa el tipo como texto para conservar las categorías de las planillas. La base calcula el mes desde la fecha. Una repetición del mismo envío conserva su identificador.
+
+La sucursal asignada limita las consultas y solicitudes de los usuarios de local. El administrador puede corregir, anular, restaurar o rechazar solicitudes. Las transiciones conservan estado, actor, motivo y valores anterior y nuevo. El servidor y Supabase aplican el alcance y el bloqueo de períodos.
+
+El indicador de Merma de la vista aislada lee la demostración histórica hasta el corte y los registros vigentes de Supabase a partir del corte. Conserva la normalización de tipos y retiros corporativos que usa el indicador existente.
 
 ## 12. Historial
 
-El Historial es una vista de auditoría, no una tabla editable libremente.
+El Historial reúne los eventos de Facturas, Traspasos Financieros, Cierre de Caja, Merma y períodos. La vista de solo lectura hereda las políticas RLS de las tablas de eventos. Los filtros se aplican en el servidor y admiten módulo, fecha del evento en Chile, sucursal, usuario, estado y acción. El detalle muestra el motivo y los valores auditados.
 
-- El administrador consulta todas las sucursales.
-- El usuario local consulta los registros de su sucursal y los traspasos en los que participa.
-- Debe permitir filtrar por módulo, fecha, sucursal, actor, estado y tipo de cambio.
-- No debe revelar registros de otra sucursal mediante búsquedas, conteos, exportaciones o identificadores predecibles.
+El administrador consulta todas las sucursales y los eventos de períodos. El usuario de local consulta los eventos de su sucursal y de los traspasos donde figura como origen o destino.
 
 ## 13. Diseño visual
 
@@ -443,7 +483,7 @@ La integración no se considera terminada hasta demostrar que:
 - el administrador puede gestionar todas las sucursales;
 - un usuario local no puede leer ni modificar registros de otra sucursal cambiando URL, body, cookies de interfaz o llamadas directas a la API;
 - un usuario local solo ve traspasos donde su sucursal participa;
-- solo el receptor autorizado o un administrador puede confirmar un traspaso;
+- solo el receptor autorizado puede confirmar un traspaso;
 - las API aplican la autorización aunque se invoquen sin la interfaz;
 - RLS bloquea el mismo acceso directamente en la base de datos;
 - las pruebas de RLS se ejecutan sin `service_role`;
@@ -465,3 +505,20 @@ La integración no se considera terminada hasta demostrar que:
 - No aplicar la nueva fórmula de traspasos retroactivamente al histórico.
 - No asumir que ocultar datos en React equivale a autorización.
 - No declarar validada la seguridad de base de datos si las pruebas usaron una clave que omite RLS.
+
+## 17. Validación antes de habilitar datos reales
+
+Se comprobó mediante metadatos de Supabase que `gestion-locales-staging` está activa, pertenece al proyecto existente, es independiente de la rama principal y se creó sin copiar sus datos. Las diez migraciones versionadas de Gestión de Locales coinciden con las de staging. El destino de un despliegue sigue pendiente de confirmación. El adaptador de escritura actual está habilitado para la vista local de staging.
+
+| Uso | Origen identificado en el código | Qué falta confirmar |
+| --- | --- | --- |
+| Histórico de las cuatro sucursales | `SHEET_LA_REINA_ID`, `SHEET_PV_ID`, `SHEET_PT_ID`, `SHEET_BILBAO_ID` | Planilla, pestañas y último día de captura de cada local |
+| Costos y mermas de Producción | `SHEET_PRODUCCION_ID` | Planilla y corte de Producción |
+| Pedidos y productos de Producción | ConectOca con `SUPABASE_URL`, pedidos e ítems de pedido | Conexión autorizada y conciliación de ventas netas |
+| Pan Externo | Proyecto separado con `CONTROLPAN_SUPABASE_URL`, salidas y pagos | Conexión autorizada y conciliación de los importes |
+| Registros nuevos | Destino de Supabase con las migraciones del módulo | Rama de destino y acceso con sesión firmada y RLS |
+| Informes programados | Netlify, Netlify Blobs y Resend | URL del sitio, interruptores, remitente verificado y grupos de destinatarios |
+
+Las fechas de corte confirmadas se concilian por sucursal para el día anterior, el día del corte y el siguiente. Los traspasos se incorporan desde el corte de ambos locales y se comprueban con su ajuste de origen y destino.
+
+Las funciones programadas del worktree transmiten la credencial del cron por cabecera. Distinguen informes omitidos, enviados y con entrega parcial. Una falla de lectura de los interruptores detiene el envío programado. Si la versión instalada registra la URL completa del cron, la rotación de esa credencial forma parte del cambio autorizado. Primero se valida la generación en vista previa y después se confirma una entrega a un destinatario de prueba autorizado.

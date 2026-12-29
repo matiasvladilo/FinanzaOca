@@ -455,7 +455,7 @@ export default function MermaPage() {
 
   // Composición: mismo conjunto filtrado, sumado por producto.
   const porProducto = (() => {
-    const map: Record<string, { producto: string; monto: number; veces: number; locales: Set<string> }> = {};
+    const map: Record<string, { producto: string; monto: number; veces: number; locales: Set<string> }> = Object.create(null);
     for (const r of registrosFiltrados) {
       const key = claveTipo(r.producto) || '(sin producto)';
       if (!map[key]) map[key] = { producto: r.producto.trim() || '(sin producto)', monto: 0, veces: 0, locales: new Set() };

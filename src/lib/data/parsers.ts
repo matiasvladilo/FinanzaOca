@@ -172,7 +172,8 @@ const RETIROS_CORPORATIVOS: Record<string, string> = {
  */
 export function normalizeRetiroCorporativo(raw: string): string {
   if (!raw?.trim()) return '';
-  return RETIROS_CORPORATIVOS[claveAgrupacion(raw).replace(/\s+/g, ' ')] ?? raw.trim();
+  const key = claveAgrupacion(raw).replace(/\s+/g, ' ');
+  return Object.hasOwn(RETIROS_CORPORATIVOS, key) ? RETIROS_CORPORATIVOS[key] : raw.trim();
 }
 
 /** true si el tipo de merma es el de retiros de los dueños. */
@@ -218,8 +219,8 @@ export function claveAgrupacion(s: string): string {
 export function agruparMontosPorTexto(
   items: { texto: string; monto: number }[],
 ): { nombre: string; monto: number }[] {
-  const montos: Record<string, number> = {};
-  const nombres: Record<string, string> = {};
+  const montos: Record<string, number> = Object.create(null);
+  const nombres: Record<string, string> = Object.create(null);
   for (const { texto, monto } of items) {
     if (!texto) continue;
     const key = claveAgrupacion(texto);

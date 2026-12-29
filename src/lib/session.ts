@@ -91,6 +91,14 @@ export async function signSession(
  * cae en null: no se confía en nada que no haya pasado por la firma.
  */
 export async function verifySession(token: string | undefined | null): Promise<SessionUser | null> {
+  return (await verifySessionWithExpiry(token))?.user ?? null;
+}
+
+/** Incluye el vencimiento firmado para limitar credenciales derivadas de la sesión. */
+export async function verifySessionWithExpiry(token: string | undefined | null): Promise<{
+  user: SessionUser;
+  expiresAt: number;
+} | null> {
   if (!token) return null;
   const key = await getKey();
   if (!key) return null;
@@ -109,10 +117,13 @@ export async function verifySession(token: string | undefined | null): Promise<S
     if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
 
     return {
-      username: payload.username,
-      role: payload.role,
-      email: payload.email,
-      sucursal: payload.sucursal,
+      user: {
+        username: payload.username,
+        role: payload.role,
+        email: payload.email,
+        sucursal: payload.sucursal,
+      },
+      expiresAt: payload.exp,
     };
   } catch {
     return null;
