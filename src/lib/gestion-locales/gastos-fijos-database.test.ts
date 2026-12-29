@@ -1,0 +1,146 @@
+// src/lib/gestion-locales/gastos-fijos-database.test.ts
+// @vitest-environment node
+import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { PGlite, type Transaction } from '@electric-sql/pglite';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { recordsClaims } from './authorization';
+
+const admin = recordsClaims({ username: 'admin-prueba', role: 'admin' });
+const reina = recordsClaims({ username: 'reina-prueba', role: 'local', branch: 'la-reina' });
+const lector = { role: 'authenticated', finanza_oca: { purpose: 'gestion-locales-gasto-fijo-lectura', scope: 'servicio', actor: 'informes' } };
+const guardar = 'SELECT public.gestion_locales_gastos_fijos_guardar($1, $2, $3, $4, $5::jsonb) AS n';
+const accion = 'SELECT public.gestion_locales_gasto_fijo_accion($1, $2, $3, $4, $5::jsonb)';
+let db: PGlite;
+
+beforeAll(async () => {
+  db = await PGlite.create('memory://');
+  await db.exec(`
+    CREATE ROLE anon NOLOGIN NOBYPASSRLS;
+    CREATE ROLE authenticated NOLOGIN NOBYPASSRLS;
+    CREATE ROLE service_role NOLOGIN BYPASSRLS;
+    CREATE ROLE migration_owner NOLOGIN NOBYPASSRLS;
+    GRANT CREATE ON DATABASE postgres TO migration_owner;
+    GRANT USAGE, CREATE ON SCHEMA public TO migration_owner;
+    SET ROLE migration_owner;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+    ALTER DEFAULT PRIVILEGES GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+  `);
+  // Todas las migraciones en orden: la de gastos fijos depende de factura_claims
+  // y del catálogo, y así también se prueba que encaja con el esquema real.
+  const migrations = new URL('../../../supabase/migrations/', import.meta.url);
+  for (const file of readdirSync(migrations).sort()) {
+    if (file.endsWith('.sql')) await db.exec(readFileSync(new URL(file, migrations), 'utf8'));
+  }
+  await db.exec('RESET ROLE');
+}, 30000);
+
+afterAll(async () => { await db?.close(); });
+
+function as<T>(claims: object | null, query: (tx: Transaction) => Promise<T>) {
+  return db.transaction(async (tx) => {
+    await tx.exec('SET LOCAL ROLE authenticated');
+    if (claims) await tx.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    return query(tx);
+  });
+}
+
+const lineas = JSON.stringify([
+  { categoria: ' ARRIENDO ', monto: 1209000, nota: null },
+  { categoria: 'SUELDOS', monto: 3282000, nota: 'Abril' },
+]);
+
+test('admin guarda un mes completo y queda un evento por línea', async () => {
+  const id = randomUUID();
+  const { rows } = await as(admin, (tx) => tx.query<{ n: number }>(guardar, [id, 'la-reina', 2026, 4, lineas]));
+  expect(rows[0].n).toBe(2);
+  const saved = await as(admin, (tx) => tx.query(
+    `SELECT categoria, monto, periodo::text, estado, revision, origen, created_by
+     FROM public.gestion_locales_gastos_fijos WHERE request_id = $1 ORDER BY linea`, [id]));
+  expect(saved.rows).toEqual([
+    { categoria: 'ARRIENDO', monto: 1209000, periodo: '2026-04-01', estado: 'registrado', revision: 1, origen: 'modulo', created_by: 'admin-prueba' },
+    { categoria: 'SUELDOS', monto: 3282000, periodo: '2026-04-01', estado: 'registrado', revision: 1, origen: 'modulo', created_by: 'admin-prueba' },
+  ]);
+  const events = await as(admin, (tx) => tx.query(
+    `SELECT e.event_type FROM public.gestion_locales_gasto_fijo_events e
+     JOIN public.gestion_locales_gastos_fijos g ON g.id = e.gasto_fijo_id WHERE g.request_id = $1`, [id]));
+  expect(events.rows).toEqual([{ event_type: 'created' }, { event_type: 'created' }]);
+});
+
+test('un reintento idéntico no duplica; uno distinto con el mismo requestId falla', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'pv', 2026, 4, lineas]));
+  const again = await as(admin, (tx) => tx.query<{ n: number }>(guardar, [id, 'pv', 2026, 4, lineas]));
+  expect(again.rows[0].n).toBe(2);
+  const count = await as(admin, (tx) => tx.query<{ c: number }>(
+    'SELECT count(*)::int AS c FROM public.gestion_locales_gastos_fijos WHERE request_id = $1', [id]));
+  expect(count.rows[0].c).toBe(2);
+  await expect(as(admin, (tx) => tx.query(guardar, [id, 'pv', 2026, 5, lineas])))
+    .rejects.toMatchObject({ code: '23505' });
+});
+
+test('guardar es todo o nada: una línea inválida no deja ninguna', async () => {
+  const id = randomUUID();
+  const malas = JSON.stringify([{ categoria: 'ENEL', monto: 10 }, { categoria: 'AGUA', monto: 0 }]);
+  await expect(as(admin, (tx) => tx.query(guardar, [id, 'bilbao', 2026, 4, malas]))).rejects.toMatchObject({ code: '22023' });
+  const count = await as(admin, (tx) => tx.query<{ c: number }>(
+    'SELECT count(*)::int AS c FROM public.gestion_locales_gastos_fijos WHERE request_id = $1', [id]));
+  expect(count.rows[0].c).toBe(0);
+});
+
+test('un perfil local no lee, no guarda ni actúa, aunque el destino sea su sucursal', async () => {
+  await as(admin, (tx) => tx.query(guardar, [randomUUID(), 'la-reina', 2026, 3, lineas]));
+  expect((await as(reina, (tx) => tx.query('SELECT id FROM public.gestion_locales_gastos_fijos'))).rows).toEqual([]);
+  expect((await as(reina, (tx) => tx.query('SELECT id FROM public.gestion_locales_gasto_fijo_events'))).rows).toEqual([]);
+  await expect(as(reina, (tx) => tx.query(guardar, [randomUUID(), 'la-reina', 2026, 3, lineas])))
+    .rejects.toMatchObject({ code: '42501' });
+  expect((await as(null, (tx) => tx.query('SELECT id FROM public.gestion_locales_gastos_fijos'))).rows).toEqual([]);
+});
+
+test('el lector de servicio solo lee gastos registrados y no ve eventos ni puede escribir', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'indirecto', 2026, 2, lineas]));
+  const read = await as(lector, (tx) => tx.query(
+    "SELECT destino FROM public.gestion_locales_gastos_fijos WHERE request_id = $1", [id]));
+  expect(read.rows).toHaveLength(2);
+  expect((await as(lector, (tx) => tx.query('SELECT id FROM public.gestion_locales_gasto_fijo_events'))).rows).toEqual([]);
+  await expect(as(lector, (tx) => tx.query(guardar, [randomUUID(), 'pv', 2026, 2, lineas])))
+    .rejects.toMatchObject({ code: '42501' });
+  // El propósito de lectura no abre otras tablas del módulo.
+  expect((await as(lector, (tx) => tx.query('SELECT id FROM public.gestion_locales_facturas'))).rows).toEqual([]);
+});
+
+test('corregir, anular y restaurar suben la revisión y auditan con motivo', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'pt', 2026, 4, JSON.stringify([{ categoria: 'ENEL', monto: 100 }])]));
+  const { rows: [row] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    'SELECT id FROM public.gestion_locales_gastos_fijos WHERE request_id = $1', [id]));
+  await as(admin, (tx) => tx.query(accion, [row.id, 1, 'corregir', 'Monto real',
+    JSON.stringify({ categoria: 'ENEL', monto: 150, anio: 2026, mes: 3, nota: null })]));
+  await expect(as(admin, (tx) => tx.query(accion, [row.id, 1, 'anular', 'Repetido', null])))
+    .rejects.toThrow(/stale/);
+  await as(admin, (tx) => tx.query(accion, [row.id, 2, 'anular', 'Repetido', null]));
+  await expect(as(admin, (tx) => tx.query(accion, [row.id, 3, 'anular', 'Otra vez', null])))
+    .rejects.toThrow(/invalid_state/);
+  await as(admin, (tx) => tx.query(accion, [row.id, 3, 'restaurar', 'Era válido', null]));
+  const final = await as(admin, (tx) => tx.query(
+    'SELECT monto, mes, estado, revision FROM public.gestion_locales_gastos_fijos WHERE id = $1', [row.id]));
+  expect(final.rows).toEqual([{ monto: 150, mes: 3, estado: 'registrado', revision: 4 }]);
+  const events = await as(admin, (tx) => tx.query(
+    'SELECT event_type, reason FROM public.gestion_locales_gasto_fijo_events WHERE gasto_fijo_id = $1 ORDER BY created_at', [row.id]));
+  expect(events.rows.map((e: { event_type: string }) => e.event_type)).toEqual(['created', 'corregir', 'anular', 'restaurar']);
+  await expect(as(admin, (tx) => tx.query(accion, [row.id, 4, 'anular', '  ', null]))).rejects.toMatchObject({ code: '22023' });
+});
+
+test('el resumen suma solo lo registrado dentro del filtro', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'produccion', 2025, 12, JSON.stringify([
+    { categoria: 'HORNO', monto: 1000 }, { categoria: 'ENEL', monto: 500 },
+  ])]));
+  const { rows } = await as(admin, (tx) => tx.query<{ cantidad: number; total: string }>(
+    "SELECT cantidad::int, total::text FROM public.gestion_locales_gastos_fijos_resumen('produccion', '2025-12-01', '2025-12-01', NULL)"));
+  expect(rows).toEqual([{ cantidad: 2, total: '1500' }]);
+  const soloEnel = await as(admin, (tx) => tx.query<{ total: string }>(
+    "SELECT total::text FROM public.gestion_locales_gastos_fijos_resumen('produccion', NULL, NULL, 'enel')"));
+  expect(soloEnel.rows[0].total).toBe('500');
+});
