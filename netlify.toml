@@ -5,6 +5,10 @@
 [build.environment]
   # Los nombres de pestañas no son secretos reales; omitir del secrets scan
   SECRETS_SCAN_OMIT_KEYS = "TAB_FACTURAS,TAB_VENTAS,TAB_MERMA"
+  # El chequeo de tipos de `next build` agotó el heap por defecto (~2 GB) en
+  # Netlify al sumarse Gestión de Locales (el doble de archivos .ts con sus
+  # pruebas). 4 GB entra holgado en la máquina de build.
+  NODE_OPTIONS = "--max-old-space-size=4096"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
