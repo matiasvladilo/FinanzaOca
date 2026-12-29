@@ -1,26 +1,28 @@
 /**
- * Gasto Fijo — lector de Google Sheets
+ * Gasto Fijo — lector para informes y asistente
  *
- * Cada local tiene su propia hoja (La Reina, PV, PT, Bilbao) con columnas:
+ * La fuente la elige GASTO_FIJO_FUENTE: la planilla (por defecto) o Supabase.
+ * En la planilla, cada local tiene su propia hoja (La Reina, PV, PT, Bilbao) con columnas:
  *   local | categoria | monto | mes | año
  *
  * Exporta fetchGastoFijoForReport para ser usado internamente por /api/informes/generate.
  */
 
 import { readSheet } from '@/lib/google-sheets';
+import { agruparGastosFijos } from '@/lib/gasto-fijo-agrupar';
+import { readGastosFijosRegistrados } from '@/lib/gestion-locales/gasto-fijo-store';
 
-const SHEET_ID = process.env.SHEET_GASTO_FIJO_ID ?? '';
+const SHEET_ID = () => process.env.SHEET_GASTO_FIJO_ID ?? '';
+const fuente = () => (process.env.GASTO_FIJO_FUENTE === 'supabase' ? 'supabase' : 'sheets');
 
-// Mapeo: nombre de hoja en el Sheet → nombre canónico del local en el sistema
-const LOCALES_MAP: Record<string, string> = {
-  'LAREINA':    'La Reina',
-  'PV':         'PV',
-  'PT':         'PT',
-  'BILBAO':     'Bilbao',
-  'PRODUCCION': 'Producción',
-};
-
-const SHEET_TABS = Object.keys(LOCALES_MAP);
+// Pestaña → destino del módulo.
+const TABS: readonly [string, string][] = [
+  ['LAREINA', 'la-reina'], ['PV', 'pv'], ['PT', 'pt'], ['BILBAO', 'bilbao'], ['PRODUCCION', 'produccion'], ['GASTOINDIRECTO', 'indirecto'],
+];
+// Cada informe lee solo sus pestañas: leer las seis dos veces duplicaría el gasto de cuota de Sheets,
+// y una pestaña rechazada por cuota se omite del total.
+const TABS_LOCALES = TABS.filter(([, destino]) => destino !== 'indirecto');
+const TABS_INDIRECTO = TABS.filter(([, destino]) => destino === 'indirecto');
 
 export interface GastoFijoCategoria {
   categoria: string;
@@ -75,140 +77,57 @@ function parseMonto(s: string): number {
   return parseFloat(cleaned) || 0;
 }
 
-// ── Fetch principal ───────────────────────────────────────────────────────────
+// ── Lectura según la fuente ───────────────────────────────────────────────────
 
-export async function fetchGastoFijoForReport(
-  fechaDesde: string,
-  fechaHasta: string,
-): Promise<GastoFijoData> {
-  if (!SHEET_ID) {
+async function filasDePlanilla(fechaDesde: string, fechaHasta: string, tabs: typeof TABS) {
+  const id = SHEET_ID();
+  if (!id) {
     console.warn('[GastoFijo] SHEET_GASTO_FIJO_ID no configurado');
-    return { porLocal: [], totalGeneral: 0 };
+    return [];
   }
-
-  const mesesValidos = monthsInRange(fechaDesde, fechaHasta);
-  console.log('[GastoFijo] Meses válidos:', [...mesesValidos]);
-
-  const results = await Promise.allSettled(
-    SHEET_TABS.map(async (tab) => {
-      const localNombre = LOCALES_MAP[tab];
-      const raw = await readSheet(SHEET_ID, `${tab}!A1:ZZ`);
-      if (!raw.length) {
-        console.warn(`[GastoFijo] Hoja "${tab}" vacía o sin datos`);
-        return { local: localNombre, total: 0, categorias: [] } as GastoFijoLocal;
-      }
-
-      // Mapear headers con normalización
-      const headers = raw[0].map(normalizeHeader);
-      console.log(`[GastoFijo] "${tab}" headers:`, headers);
-
-      const idxCat   = headers.findIndex(h => h === 'categoria');
-      const idxMonto = headers.findIndex(h => h === 'monto');
-      const idxMes   = headers.findIndex(h => h === 'mes');
-      const idxAnio  = headers.findIndex(h => h === 'ano' || h === 'año');
-
-      console.log(`[GastoFijo] "${tab}" idxCat=${idxCat} idxMonto=${idxMonto} idxMes=${idxMes} idxAnio=${idxAnio}`);
-
-      const dataRows = raw.slice(1);
-
-      // Filtrar por mes/año dentro del rango
-      const filtradas = dataRows.filter(row => {
-        const mes  = parseInt(row[idxMes]  ?? '', 10);
-        const anio = parseInt(row[idxAnio] ?? '', 10);
-        if (isNaN(mes) || isNaN(anio)) return false;
-        return mesesValidos.has(`${anio}-${mes}`);
-      });
-
-      console.log(`[GastoFijo] "${tab}" filas totales=${dataRows.length} filtradas=${filtradas.length}`);
-
-      // Agrupar por categoría
-      const catMap: Record<string, number> = {};
-      for (const row of filtradas) {
-        const cat   = (row[idxCat] ?? '').trim() || 'Sin categoría';
-        const monto = parseMonto(row[idxMonto] ?? '');
-        catMap[cat] = (catMap[cat] ?? 0) + monto;
-      }
-
-      const categorias: GastoFijoCategoria[] = Object.entries(catMap)
-        .map(([categoria, monto]) => ({ categoria, monto }))
-        .sort((a, b) => b.monto - a.monto);
-
-      const total = categorias.reduce((s, c) => s + c.monto, 0);
-      console.log(`[GastoFijo] "${tab}" total=${total}`);
-
-      return { local: localNombre, total, categorias } as GastoFijoLocal;
-    }),
-  );
-
-  const porLocal: GastoFijoLocal[] = results
-    .filter((r): r is PromiseFulfilledResult<GastoFijoLocal> => {
-      if (r.status === 'rejected') {
-        console.error('[GastoFijo] Error leyendo local:', r.reason);
-      }
-      return r.status === 'fulfilled';
-    })
-    .map(r => r.value)
-    .filter(l => l.total > 0);
-
-  const totalGeneral = porLocal.reduce((s, l) => s + l.total, 0);
-  console.log('[GastoFijo] totalGeneral=', totalGeneral, 'locales=', porLocal.map(l => l.local));
-
-  return { porLocal, totalGeneral };
+  const meses = monthsInRange(fechaDesde, fechaHasta);
+  const resultados = await Promise.allSettled(tabs.map(async ([tab, destino]) => {
+    const raw = await readSheet(id, `${tab}!A1:ZZ`);
+    if (!raw.length) return [];
+    const headers = raw[0].map(normalizeHeader);
+    const idx = {
+      cat: headers.findIndex((h) => h === 'categoria'),
+      monto: headers.findIndex((h) => h === 'monto'),
+      mes: headers.findIndex((h) => h === 'mes'),
+      anio: headers.findIndex((h) => h === 'ano' || h === 'año'),
+    };
+    return raw.slice(1)
+      .filter((row) => {
+        const mes = parseInt(row[idx.mes] ?? '', 10);
+        const anio = parseInt(row[idx.anio] ?? '', 10);
+        return !isNaN(mes) && !isNaN(anio) && meses.has(`${anio}-${mes}`);
+      })
+      .map((row) => ({ destino, categoria: row[idx.cat] ?? '', monto: parseMonto(row[idx.monto] ?? '') }));
+  }));
+  return resultados.flatMap((r) => {
+    if (r.status === 'rejected') console.error('[GastoFijo] Error leyendo pestaña:', r.reason);
+    return r.status === 'fulfilled' ? r.value : [];
+  });
 }
 
-// ── Gasto Indirecto (hoja "GASTO_INDIRECTO", sin relación a local) ────────────
-
-export async function fetchGastoIndirectoForReport(
-  fechaDesde: string,
-  fechaHasta: string,
-): Promise<GastoIndirectoData> {
-  if (!SHEET_ID) {
-    console.warn('[GastoIndirecto] SHEET_GASTO_FIJO_ID no configurado');
-    return { categorias: [], total: 0 };
+async function filas(fechaDesde: string, fechaHasta: string, tabs: typeof TABS) {
+  if (fuente() === 'supabase') {
+    const [ad, md] = fechaDesde.split('-').map(Number);
+    const [ah, mh] = fechaHasta.split('-').map(Number);
+    return readGastosFijosRegistrados({ anio: ad, mes: md }, { anio: ah, mes: mh });
   }
+  return filasDePlanilla(fechaDesde, fechaHasta, tabs);
+}
 
-  const mesesValidos = monthsInRange(fechaDesde, fechaHasta);
+export async function fetchGastoFijoForReport(fechaDesde: string, fechaHasta: string): Promise<GastoFijoData> {
+  return agruparGastosFijos(await filas(fechaDesde, fechaHasta, TABS_LOCALES)).fijo;
+}
 
-  let raw: string[][];
+export async function fetchGastoIndirectoForReport(fechaDesde: string, fechaHasta: string): Promise<GastoIndirectoData> {
   try {
-    raw = await readSheet(SHEET_ID, 'GASTOINDIRECTO!A1:F1000');
+    return agruparGastosFijos(await filas(fechaDesde, fechaHasta, TABS_INDIRECTO)).indirecto;
   } catch (err) {
-    console.warn('[GastoIndirecto] Error leyendo hoja "GASTOINDIRECTO":', err);
+    console.warn('[GastoIndirecto] Error leyendo gasto indirecto:', err);
     return { categorias: [], total: 0 };
   }
-
-  if (!raw.length) {
-    console.warn('[GastoIndirecto] Hoja "GASTOINDIRECTO" vacía');
-    return { categorias: [], total: 0 };
-  }
-
-  const headers = raw[0].map(normalizeHeader);
-  const idxCat   = headers.findIndex(h => h === 'categoria');
-  const idxMonto = headers.findIndex(h => h === 'monto');
-  const idxMes   = headers.findIndex(h => h === 'mes');
-  const idxAnio  = headers.findIndex(h => h === 'ano' || h === 'año');
-
-  const dataRows = raw.slice(1);
-  const filtradas = dataRows.filter(row => {
-    const mes  = parseInt(row[idxMes]  ?? '', 10);
-    const anio = parseInt(row[idxAnio] ?? '', 10);
-    if (isNaN(mes) || isNaN(anio)) return false;
-    return mesesValidos.has(`${anio}-${mes}`);
-  });
-
-  const catMap: Record<string, number> = {};
-  for (const row of filtradas) {
-    const cat   = (row[idxCat] ?? '').trim() || 'Sin categoría';
-    const monto = parseMonto(row[idxMonto] ?? '');
-    catMap[cat] = (catMap[cat] ?? 0) + monto;
-  }
-
-  const categorias: GastoFijoCategoria[] = Object.entries(catMap)
-    .map(([categoria, monto]) => ({ categoria, monto }))
-    .sort((a, b) => b.monto - a.monto);
-
-  const total = categorias.reduce((s, c) => s + c.monto, 0);
-  console.log('[GastoIndirecto] total=', total);
-
-  return { categorias, total };
 }
