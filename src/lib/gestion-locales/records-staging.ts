@@ -50,11 +50,12 @@ async function loadStagingAccess() {
 
 let stagingAccess: ReturnType<typeof loadStagingAccess> | undefined;
 
-type RecordsResource = '/facturas' | '/traspasos' | '/cierres' | '/mermas' | '/historial' | '/catalogos';
+type RecordsResource = '/facturas' | '/traspasos' | '/cierres' | '/mermas' | '/historial' | '/catalogos' | '/gastos-fijos';
 const productionResources: readonly RecordsResource[] = ['/facturas', '/traspasos', '/mermas'];
 
 export async function openRecordsRelay(session: string | undefined, resource: RecordsResource, purpose: RecordsTokenPurpose = 'records') {
   if (purpose === 'production-analysis' && !productionResources.includes(resource)) throw new RecordsStoreError('forbidden');
+  if (purpose === 'gasto-fijo-lectura' && resource !== '/gastos-fijos') throw new RecordsStoreError('forbidden');
   if (process.env.NODE_ENV !== 'development' || process.env.GESTION_LOCALES_ENV !== 'local-isolated'
     || process.env.GESTION_LOCALES_STAGING_RELAY !== '1') {
     throw new RecordsStoreError('unavailable');
@@ -68,7 +69,7 @@ export async function openRecordsRelay(session: string | undefined, resource: Re
   if (!jwt) throw new RecordsStoreError('unauthorized');
 
   async function call(path: string, query: URLSearchParams | null, body?: object) {
-    if (purpose === 'production-analysis' && (path !== '' || body)) throw new RecordsStoreError('forbidden');
+    if (purpose !== 'records' && (path !== '' || body)) throw new RecordsStoreError('forbidden');
     let result: Response;
     try {
       result = await fetch(relay + resource + path + (query ? '?' + query : ''), {

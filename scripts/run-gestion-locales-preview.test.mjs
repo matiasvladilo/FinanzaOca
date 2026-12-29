@@ -182,6 +182,11 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['POST', '/mermas/crear', '/rest/v1/rpc/gestion_locales_merma_crear'],
     ['POST', '/mermas/accion', '/rest/v1/rpc/gestion_locales_merma_accion'],
     ['GET', '/historial?select=actor', '/rest/v1/gestion_locales_historial?select=actor'],
+    ['GET', '/gastos-fijos?select=monto', '/rest/v1/gestion_locales_gastos_fijos?select=monto'],
+    ['GET', '/gastos-fijos/historial?limit=10', '/rest/v1/gestion_locales_gasto_fijo_events?limit=10'],
+    ['GET', '/gastos-fijos/resumen?p_destino=pv', '/rest/v1/rpc/gestion_locales_gastos_fijos_resumen?p_destino=pv'],
+    ['POST', '/gastos-fijos/guardar', '/rest/v1/rpc/gestion_locales_gastos_fijos_guardar'],
+    ['POST', '/gastos-fijos/accion', '/rest/v1/rpc/gestion_locales_gasto_fijo_accion'],
   ]) {
     const fetchImpl = async (target, options) => {
       assert.equal(target, 'https://mjvauumikbzgensszcuj.supabase.co' + endpoint);
@@ -207,6 +212,9 @@ test('limits history, period reads and lifecycle actions to fixed staging endpoi
     ['POST', '/historial', 405],
     ['POST', '/mermas', 405],
     ['POST', '/mermas/accion?select=*', 404],
+    ['POST', '/gastos-fijos', 405],
+    ['GET', '/gastos-fijos/guardar', 405],
+    ['POST', '/gastos-fijos/accion?select=*', 404],
   ]) {
     assert.equal((await forwardInvoiceRequest(request({ method, url }), { fetchImpl: unexpectedFetch })).status, status);
   }

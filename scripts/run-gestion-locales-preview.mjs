@@ -40,6 +40,11 @@ const routes = new Map([
   // Sin guion bajo en el path: la expresión de prefijos de más abajo solo
   // admite minúsculas, y una ruta con «_» quedaría en 404 aunque esté acá.
   ['/catalogos/tipo', { resource: 'rpc/gestion_locales_catalogo_asignar_tipo', methods: ['POST'], allowQuery: false }],
+  ['/gastos-fijos', { resource: 'gestion_locales_gastos_fijos', methods: ['GET'], allowQuery: true }],
+  ['/gastos-fijos/historial', { resource: 'gestion_locales_gasto_fijo_events', methods: ['GET'], allowQuery: true }],
+  ['/gastos-fijos/resumen', { resource: 'rpc/gestion_locales_gastos_fijos_resumen', methods: ['GET'], allowQuery: true }],
+  ['/gastos-fijos/guardar', { resource: 'rpc/gestion_locales_gastos_fijos_guardar', methods: ['POST'], allowQuery: false }],
+  ['/gastos-fijos/accion', { resource: 'rpc/gestion_locales_gasto_fijo_accion', methods: ['POST'], allowQuery: false }],
 ]);
 const maximumBodyBytes = 24 * 1024;
 const upstreamTimeoutMilliseconds = 15_000;
@@ -130,7 +135,7 @@ export async function forwardInvoiceRequest(request, { fetchImpl = fetch, signal
   }
   // Este filtro corre antes que la tabla de rutas: un prefijo que falte acá
   // deja la ruta en 404 por más que esté registrada más arriba.
-  const target = /^(\/(?:facturas|traspasos|cierres|mermas|historial|catalogos)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
+  const target = /^(\/(?:facturas|traspasos|cierres|mermas|historial|catalogos|gastos-fijos)(?:\/[a-z]+)?)(\?[^\u0000-\u0020\u007f#]*)?$/u.exec(url);
   const route = target ? routes.get(target[1]) : undefined;
   if (!route || (target[2] && !route.allowQuery)) {
     return relayError(404, 'invalid_path');

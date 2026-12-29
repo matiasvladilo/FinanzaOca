@@ -104,3 +104,11 @@ test('emite un token separado de lectura de Producción solo al perfil existente
   });
   expect(payload.exp).toBe(epoch + 60);
 });
+
+test('el propósito gasto-fijo-lectura firma sin sesión, con claims fijos y 60 segundos', async () => {
+  const token = await issue(undefined, 'gasto-fijo-lectura');
+  expect(token).toBeTypeOf('string');
+  const { payload } = await jwtVerify(token!, publicKey, verifyOptions);
+  expect(payload.finanza_oca).toEqual({ purpose: 'gestion-locales-gasto-fijo-lectura', scope: 'servicio', actor: 'informes' });
+  expect(payload.exp! - payload.iat!).toBe(60);
+});

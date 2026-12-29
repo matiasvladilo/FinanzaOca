@@ -5,9 +5,12 @@ import { verifySessionWithExpiry } from '@/lib/session';
 import { getRecordsActor, recordsClaims } from './authorization';
 
 const ACCESS_TOKEN_TTL_SECONDS = 60;
-export type RecordsTokenPurpose = 'records' | 'production-analysis';
+export type RecordsTokenPurpose = 'records' | 'production-analysis' | 'gasto-fijo-lectura';
 
-/** La clave se importa una vez. Solo se firman tokens para sesiones vigentes con acceso al módulo. */
+/**
+ * La clave se importa una vez. Se firman tokens para sesiones vigentes con acceso al módulo;
+ * la única excepción es el propósito de servicio `gasto-fijo-lectura`.
+ */
 export async function createRecordsTokenIssuer({ projectRef, signingKey }: {
   projectRef: string;
   signingKey: JWK;
@@ -24,6 +27,19 @@ export async function createRecordsTokenIssuer({ projectRef, signingKey }: {
   return async function issueRecordsToken(
     sessionCookie: string | null | undefined, purpose: RecordsTokenPurpose = 'records',
   ): Promise<string | null> {
+    const issuedAt = Math.floor(Date.now() / 1000);
+    // Lectura de informes: no hay sesión (el cron la llama sin cookie). El
+    // propósito solo abre SELECT de gastos fijos (RLS) y el relay lo limita a GET.
+    if (purpose === 'gasto-fijo-lectura') {
+      return new SignJWT({
+        role: 'authenticated',
+        finanza_oca: { purpose: 'gestion-locales-gasto-fijo-lectura', scope: 'servicio', actor: 'informes' },
+      })
+        .setProtectedHeader({ alg: 'ES256', typ: 'JWT', kid })
+        .setIssuer(issuer).setAudience('authenticated')
+        .setIssuedAt(issuedAt).setExpirationTime(issuedAt + ACCESS_TOKEN_TTL_SECONDS)
+        .sign(key);
+    }
     const session = await verifySessionWithExpiry(sessionCookie);
     if (!session) return null;
     const actor = getRecordsActor(session.user);
@@ -35,7 +51,6 @@ export async function createRecordsTokenIssuer({ projectRef, signingKey }: {
       : (actor && recordsClaims(actor));
     if (!claims) return null;
 
-    const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = Math.min(issuedAt + ACCESS_TOKEN_TTL_SECONDS, Math.floor(session.expiresAt));
     if (expiresAt <= issuedAt) return null;
 
