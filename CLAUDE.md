@@ -56,3 +56,8 @@ entorno que costaron tiempo, para no repetirlas.
 - [ ] Conciliar las fuentes reales de Producción y los registros alrededor de cada corte según la [tabla de fuentes](docs/gestion-locales.md#17-validación-antes-de-habilitar-datos-reales). El histórico previo al corte conserva sus ajustes existentes.
 - [ ] Validar los interruptores de Netlify Blobs, el remitente y un destinatario de prueba autorizado antes de habilitar entregas. Revisar la rotación del secreto del cron si la versión instalada registró la URL completa.
 - [ ] Obtener la autorización de despliegue antes de aplicar migraciones o activar integraciones en producción.
+- [ ] Gastos fijos: aplicar `20261229120000` y `20261229121000` al destino junto con las demás migraciones; correr `scripts/importar-gastos-fijos.mjs` contra la planilla, revisar el cuadre con el responsable y ejecutar el SQL resultante como dueño de la migración; recién entonces poner `GASTO_FIJO_FUENTE=supabase` en Netlify.
+  - Antes de aplicar, confirmar en el destino el nombre real del CHECK de `valor` que se elimina: `gestion_locales_catalogos_check` (verificado en PGlite).
+  - Después de aplicar, probar el RPC de resumen sin filtros, y el listado más el resumen con una categoría que contenga `%`.
+  - Antes de poner `GASTO_FIJO_FUENTE=supabase`, hacer que el generador de informes registre o avise cuando falla la carga de gastos fijos: hoy un rechazo se convierte en un cero silencioso (`src/app/api/informes/generate/handler.ts`, cerca de la línea 561).
+  - Antes de cargar sueldos reales, quitar el chip «Datos ficticios» de `/registros/gastos-fijos`.

@@ -48,6 +48,7 @@ Producción (`xxmiujtywnnlqmekakzq`) es la base de **ConectOca**: productos, ped
 ## 3. Aplicar las migraciones al destino
 
 - [ ] Aplicar las 19 en orden sobre una base vacía y comprobar que levantan limpias de punta a punta. Es la primera vez que se van a correr sin el historial incremental con el que nacieron.
+- [ ] Gastos fijos suma 2 migraciones (`20261229120000` y `20261229121000`): las 19 del módulo pasan a 21, más `20261223120000` (consolidación de facturas, posterior a este plan), o sea 22 en el repositorio. La importación de gastos fijos (`scripts/importar-gastos-fijos.mjs`) va después de aplicarlas.
 - [ ] Verificar las políticas RLS contra el modelo real de claims: cada política cruza `request.claims -> 'finanza_oca'`, con `scope` (`admin` o `local`) y `branch`. Las pruebas de `database-policy.test.ts` y `facturas-database-policy.test.ts` corren sobre PGlite; hay que confirmar que el comportamiento es el mismo en Postgres de verdad.
 - [ ] Sembrar el catálogo de proveedores. Staging tiene 83 aprobados y 52 descartados; producción arrancaría vacía, y sin eso los selectores de Facturas y Merma salen en blanco.
 
