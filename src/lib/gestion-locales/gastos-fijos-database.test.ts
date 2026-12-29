@@ -162,9 +162,9 @@ test('corregir, anular y restaurar suben la revisión y auditan con motivo', asy
   const final = await as(admin, (tx) => tx.query(
     'SELECT monto, mes, estado, revision FROM public.gestion_locales_gastos_fijos WHERE id = $1', [row.id]));
   expect(final.rows).toEqual([{ monto: 150, mes: 3, estado: 'registrado', revision: 4 }]);
-  const events = await as(admin, (tx) => tx.query(
+  const events = await as(admin, (tx) => tx.query<{ event_type: string; reason: string | null }>(
     'SELECT event_type, reason FROM public.gestion_locales_gasto_fijo_events WHERE gasto_fijo_id = $1 ORDER BY created_at', [row.id]));
-  expect(events.rows.map((e: { event_type: string }) => e.event_type)).toEqual(['created', 'corregir', 'anular', 'restaurar']);
+  expect(events.rows.map((e) => e.event_type)).toEqual(['created', 'corregir', 'anular', 'restaurar']);
   await expect(as(admin, (tx) => tx.query(accion, [row.id, 4, 'anular', '  ', null]))).rejects.toMatchObject({ code: '22023' });
 });
 
@@ -237,4 +237,29 @@ test('la importación inserta con origen importacion, es idempotente y no la pue
   expect(rows).toEqual([{ destino: 'indirecto', origen: 'importacion' }, { destino: 'la-reina', origen: 'importacion' }]);
   await expect(as(admin, (tx) => tx.query("SELECT gestion_locales_private.gastos_fijos_importar('[]'::jsonb, 'x')")))
     .rejects.toThrow(/permission denied/);
+});
+
+test('un perfil local no ve ni crea categorías de gasto fijo, y los demás catálogos siguen igual', async () => {
+  const local = recordsClaims({ username: 'b', role: 'local', branch: 'bilbao' });
+  const alta = 'SELECT public.gestion_locales_catalogo_guardar($1, $2, \'Alta\', NULL, NULL, NULL, false) AS id';
+  const eventos = 'SELECT estado FROM public.gestion_locales_catalogo_events WHERE catalogo_id = $1';
+  const crear = async (catalogo: string, valor: string) =>
+    (await as(admin, (tx) => tx.query<{ id: string }>(alta, [catalogo, valor]))).rows[0].id;
+  const categoria = await crear('categoria_gasto_fijo', 'Categoría reservada');
+  const proveedor = await crear('proveedor', 'Proveedor visible');
+  const eliminado = await crear('proveedor', 'Proveedor eliminado');
+  await as(admin, (tx) => tx.query('SELECT public.gestion_locales_catalogo_eliminar($1, 1)', [eliminado]));
+
+  expect((await as(local, (tx) => tx.query(
+    "SELECT id FROM public.gestion_locales_catalogos WHERE catalogo = 'categoria_gasto_fijo'"))).rows).toEqual([]);
+  expect((await as(admin, (tx) => tx.query(eventos, [categoria]))).rows).toHaveLength(1);
+  expect((await as(local, (tx) => tx.query(eventos, [categoria]))).rows).toEqual([]);
+  await expect(as(local, (tx) => tx.query("SELECT public.gestion_locales_catalogo_crear('categoria_gasto_fijo', 'X')")))
+    .rejects.toMatchObject({ code: '42501' });
+
+  expect((await as(local, (tx) => tx.query(
+    'SELECT valor FROM public.gestion_locales_catalogos WHERE id = $1', [proveedor]))).rows)
+    .toEqual([{ valor: 'Proveedor visible' }]);
+  expect((await as(local, (tx) => tx.query(eventos, [proveedor]))).rows).toHaveLength(1);
+  expect((await as(local, (tx) => tx.query(eventos, [eliminado]))).rows).toHaveLength(2);
 });

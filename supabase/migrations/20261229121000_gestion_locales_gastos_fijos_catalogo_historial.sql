@@ -170,6 +170,58 @@ BEGIN
 END;
 $$;
 
+-- Las categorías de gasto fijo son solo de administración, también para leer y
+-- proponer. Los demás catálogos conservan sus permisos.
+ALTER POLICY gestion_locales_catalogos_read ON public.gestion_locales_catalogos
+  USING (
+    gestion_locales_private.factura_claims() IS NOT NULL AND eliminado_en IS NULL
+    AND (catalogo <> 'categoria_gasto_fijo' OR gestion_locales_private.factura_claims() ->> 'scope' = 'admin')
+  );
+
+-- SECURITY DEFINER: mira el catálogo de la entrada sin la RLS de lectura, para
+-- no esconder los eventos de entradas eliminadas de otros catálogos.
+CREATE FUNCTION gestion_locales_private.catalogo_evento_visible(p_catalogo_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+  SELECT COALESCE(gestion_locales_private.factura_claims() ->> 'scope' = 'admin', false)
+    OR NOT EXISTS (
+      SELECT 1 FROM public.gestion_locales_catalogos
+      WHERE id = p_catalogo_id AND catalogo = 'categoria_gasto_fijo'
+    )
+$$;
+REVOKE ALL ON FUNCTION gestion_locales_private.catalogo_evento_visible(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION gestion_locales_private.catalogo_evento_visible(uuid)
+  TO authenticated;
+
+ALTER POLICY gestion_locales_catalogo_events_read ON public.gestion_locales_catalogo_events
+  USING (
+    gestion_locales_private.factura_claims() IS NOT NULL
+    AND gestion_locales_private.catalogo_evento_visible(catalogo_id)
+  );
+
+-- Igual que en 20261128120000, salvo el rechazo de categorías sin ser admin.
+CREATE OR REPLACE FUNCTION public.gestion_locales_catalogo_crear(p_catalogo text, p_valor text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+DECLARE
+  claims jsonb := gestion_locales_private.factura_claims();
+  limpio text := btrim(regexp_replace(COALESCE(p_valor, ''), '[[:space:]]+', ' ', 'g'));
+  nuevo uuid;
+BEGIN
+  IF claims IS NULL
+    OR (p_catalogo = 'categoria_gasto_fijo' AND claims ->> 'scope' IS DISTINCT FROM 'admin') THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.gestion_locales_catalogos (catalogo, valor, created_by)
+    VALUES (p_catalogo, limpio, claims ->> 'actor')
+    RETURNING id INTO nuevo;
+  RETURN nuevo;
+END;
+$$;
+
 -- 2. Registrar la categoría usada al guardar: nueva → aprobada; pendiente → aprobada.
 CREATE OR REPLACE FUNCTION gestion_locales_private.gasto_fijo_categoria_registrar(p_valor text, p_actor text, p_cuando timestamptz)
 RETURNS void
