@@ -1,21 +1,32 @@
-import { writeFileSync } from 'node:fs';
-import { relative, resolve, isAbsolute } from 'node:path';
+import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DESTINOS = { LAREINA: 'la-reina', PV: 'pv', PT: 'pt', BILBAO: 'bilbao', PRODUCCION: 'produccion', GASTOINDIRECTO: 'indirecto' };
+const MAX_CATEGORIA = 120;
+const VARIABLES_REQUERIDAS = ['SHEET_GASTO_FIJO_ID', 'GOOGLE_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_PRIVATE_KEY'];
 
 const normalizar = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').trim();
+const sinFormato = (valor) => String(valor ?? '').replace(/[$.\s]/g, '');
 
 /** "$1.208.100" → 1208100. Solo enteros positivos: CLP no lleva decimales. */
 export function parseMontoPlanilla(valor) {
-  const limpio = String(valor ?? '').replace(/[$.\s]/g, '');
+  const limpio = sinFormato(valor);
   if (!/^\d{1,16}$/.test(limpio)) return null;
   const n = Number(limpio);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** Un monto crudo que no está vacío ni es cero. Si esa fila se excluye, hay plata que no llega. */
+export function montoConValor(valor) {
+  const limpio = sinFormato(valor);
+  return limpio !== '' && !/^0+$/.test(limpio);
+}
+
 export function filasDesdePestanas(pestanas) {
   const filas = [];
   const excluidas = [];
+  const ocurrencias = new Map();
   for (const [pestana, destino] of Object.entries(DESTINOS)) {
     const raw = pestanas[pestana] ?? [];
     if (!raw.length) continue;
@@ -28,10 +39,24 @@ export function filasDesdePestanas(pestanas) {
       const monto = parseMontoPlanilla(row[idx.monto]);
       const mes = Number(row[idx.mes]);
       const anio = Number(row[idx.anio]);
-      const motivo = !categoria ? 'categoría vacía' : monto === null ? 'monto inválido'
+      const crudo = {
+        categoria: String(row[idx.cat] ?? ''), monto: String(row[idx.monto] ?? ''),
+        mes: String(row[idx.mes] ?? ''), anio: String(row[idx.anio] ?? ''),
+      };
+      const motivo = !categoria ? 'categoría vacía'
+        : [...categoria].length > MAX_CATEGORIA ? `categoría mayor a ${MAX_CATEGORIA} caracteres`
+        : monto === null ? 'monto inválido'
         : !(mes >= 1 && mes <= 12) || !(anio >= 2020 && anio <= 2100) ? 'mes o año inválido' : null;
-      if (motivo) excluidas.push({ pestana, fila, motivo });
-      else filas.push({ destino, categoria, monto, anio, mes, clave: `${pestana}:${fila}` });
+      if (motivo) {
+        excluidas.push({ pestana, fila, motivo, crudo, peligrosa: montoConValor(crudo.monto) });
+        return;
+      }
+      // Clave por contenido: sobrevive a insertar o reordenar filas en la planilla.
+      // El número n distingue filas idénticas (misma pestaña, periodo, categoría y monto).
+      const base = `${pestana}|${anio}-${mes}|${categoria.toLowerCase()}|${monto}`;
+      const n = (ocurrencias.get(base) ?? 0) + 1;
+      ocurrencias.set(base, n);
+      filas.push({ destino, categoria, monto, anio, mes, clave: `${base}|${n}` });
     });
   }
   return { filas, excluidas };
@@ -64,28 +89,108 @@ export function cuadre(pestanas, filas) {
   });
 }
 
+/** Total a importar por destino, año y mes: lo que la base debe tener tras la importación. */
+function totalesPorPeriodo(filas) {
+  const totales = new Map();
+  for (const f of filas) {
+    const k = `${f.destino}|${f.anio}|${f.mes}`;
+    totales.set(k, (totales.get(k) ?? 0) + f.monto);
+  }
+  return [...totales].sort().map(([k, monto]) => {
+    const [destino, anio, mes] = k.split('|');
+    return { destino, anio: Number(anio), mes: Number(mes), monto };
+  });
+}
+
+/**
+ * SQL de una sola transacción: importa y, después, verifica dentro de la misma
+ * transacción que los importados por destino y mes sumen lo esperado. Si no
+ * cuadra, el RAISE aborta todo y no queda nada escrito.
+ */
 export function sqlImportacion(filas) {
   const json = JSON.stringify(filas).replace(/'/g, "''");
-  return `BEGIN;\nSELECT gestion_locales_private.gastos_fijos_importar('${json}'::jsonb, 'importacion-planilla');\nCOMMIT;\n`;
+  const esperado = JSON.stringify(totalesPorPeriodo(filas)).replace(/'/g, "''");
+  return `BEGIN;
+SELECT gestion_locales_private.gastos_fijos_importar('${json}'::jsonb, 'importacion-planilla');
+DO $cuadre$
+DECLARE
+  totales_esperados jsonb := '${esperado}'::jsonb;
+  diferencias integer;
+BEGIN
+  SELECT count(*) INTO diferencias
+  FROM (
+    WITH esperados AS (
+      SELECT x ->> 'destino' AS destino, (x ->> 'anio')::integer AS anio, (x ->> 'mes')::integer AS mes, (x ->> 'monto')::bigint AS monto
+      FROM jsonb_array_elements(totales_esperados) AS x
+    ), reales AS (
+      SELECT destino, anio, mes, sum(monto)::bigint AS monto
+      FROM public.gestion_locales_gastos_fijos
+      WHERE origen = 'importacion'
+      GROUP BY destino, anio, mes
+    )
+    SELECT 1
+    FROM esperados e
+    FULL JOIN reales r ON r.destino = e.destino AND r.anio = e.anio AND r.mes = e.mes
+    WHERE COALESCE(e.monto, 0) <> COALESCE(r.monto, 0)
+  ) AS diff;
+  IF diferencias > 0 THEN
+    RAISE EXCEPTION 'cuadre de gastos fijos fallido: % periodos no coinciden; se revierte la importación', diferencias;
+  END IF;
+END
+$cuadre$;
+COMMIT;
+`;
 }
 
+/** Resuelve enlaces simbólicos del directorio aunque todavía no exista. */
+function dirReal(dir) {
+  let existente = resolve(dir);
+  const resto = [];
+  while (!existsSync(existente)) {
+    const padre = dirname(existente);
+    if (padre === existente) break;
+    resto.unshift(basename(existente));
+    existente = padre;
+  }
+  return join(realpathSync(existente), ...resto);
+}
+
+/**
+ * La salida (con sueldos) no puede quedar dentro del repositorio ni dentro de
+ * ningún checkout de git: un worktree tiene un `.git` como archivo, y el
+ * checkout principal lo tiene como directorio. Se mira la ruta real, así que
+ * los enlaces simbólicos no sirven para escapar.
+ */
 export function rutaPermitida(ruta, repo) {
-  const rel = relative(resolve(repo), resolve(ruta));
-  return rel.startsWith('..') || isAbsolute(rel);
+  const padre = dirReal(dirname(resolve(ruta)));
+  const salida = join(padre, basename(ruta));
+  const rel = relative(dirReal(resolve(repo)), salida);
+  const dentroDelRepo = !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
+  if (dentroDelRepo) return false;
+  for (let dir = padre; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return false;
+    if (dirname(dir) === dir) break;
+  }
+  return true;
 }
 
-async function main() {
+async function ejecutar(repo) {
   const i = process.argv.indexOf('--salida');
   const salida = i > 0 ? process.argv[i + 1] : undefined;
-  const repo = resolve(new URL('..', import.meta.url).pathname);
   if (!salida || !rutaPermitida(salida, repo)) {
-    console.error('Uso: node --env-file=.env.local scripts/importar-gastos-fijos.mjs --salida <ruta fuera del repositorio>');
+    console.error('Uso: node --env-file=.env.local scripts/importar-gastos-fijos.mjs --salida <ruta fuera del repositorio y de cualquier checkout de git>');
+    process.exitCode = 1;
+    return;
+  }
+  const faltantes = VARIABLES_REQUERIDAS.filter((v) => !process.env[v]);
+  if (faltantes.length) {
+    console.error(`Falta la variable de entorno: ${faltantes.join(', ')}. Revisa .env.local.`);
     process.exitCode = 1;
     return;
   }
   const { google } = await import('googleapis');
   const auth = new google.auth.GoogleAuth({
-    credentials: { client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL, private_key: process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n') },
+    credentials: { client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL, private_key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n') },
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
   const sheets = google.sheets({ version: 'v4', auth });
@@ -96,14 +201,33 @@ async function main() {
   const { filas, excluidas } = filasDesdePestanas(pestanas);
   const tabla = cuadre(pestanas, filas);
   console.table(tabla);
-  if (excluidas.length) console.table(excluidas);
-  if (tabla.some((c) => !c.ok) || (excluidas.length && !process.argv.includes('--aceptar-excluidas'))) {
-    console.error('El cuadre no cierra o hay filas excluidas. No se escribió nada. Revisa la tabla; usa --aceptar-excluidas solo si el responsable lo aprobó.');
+  if (excluidas.length) {
+    console.table(excluidas.map(({ pestana, fila, motivo, crudo, peligrosa }) => ({ pestana, fila, motivo, ...crudo, peligrosa })));
+  }
+  const perdidas = excluidas.filter((e) => e.peligrosa);
+  if (perdidas.length) {
+    console.error(`${perdidas.length} fila(s) con monto que no se importarían. No se escribió nada; corrige la planilla.`);
     process.exitCode = 1;
     return;
   }
-  writeFileSync(salida, sqlImportacion(filas), { mode: 0o600 });
+  if (tabla.some((c) => !c.ok) || (excluidas.length && !process.argv.includes('--aceptar-excluidas'))) {
+    console.error('El cuadre no cierra o hay filas excluidas sin monto. No se escribió nada. Revisa la tabla; usa --aceptar-excluidas solo si el responsable lo aprobó.');
+    process.exitCode = 1;
+    return;
+  }
+  writeFileSync(salida, sqlImportacion(filas), { mode: 0o600, flag: 'wx' });
   console.log(`${filas.length} filas listas en ${salida}. Ejecútalo como dueño de la migración en el proyecto destino.`);
+}
+
+async function main() {
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  try {
+    await ejecutar(repo);
+  } catch (error) {
+    const mensaje = error?.code === 'EEXIST' ? 'el archivo de salida ya existe; no se sobrescribe' : String(error?.message ?? error).split('\n')[0];
+    console.error(`Error: ${mensaje}`);
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1]?.endsWith('importar-gastos-fijos.mjs')) await main();
