@@ -9,7 +9,7 @@ import {
 import type { GastoFijoFiltros } from './gasto-fijo-input';
 import { openRecordsRelay, RecordsStoreError } from './records-staging';
 
-const PAGINA_LECTURA = 1000; // tope de filas por respuesta de PostgREST en Supabase
+const PAGINA_LECTURA = 1000; // tope por defecto de filas por respuesta de PostgREST en Supabase
 
 function filtrar(query: URLSearchParams, f: Omit<GastoFijoFiltros, 'pagina'>) {
   if (f.destino) query.set('destino', 'eq.' + f.destino);
@@ -75,13 +75,15 @@ export async function openGastoFijoStore(session: string | undefined) {
 export async function readGastosFijosRegistrados(desde: GastoFijoPeriodo, hasta: GastoFijoPeriodo) {
   const { readRows } = await openRecordsRelay(undefined, '/gastos-fijos', 'gasto-fijo-lectura');
   const filas: { destino: GastoFijoDestino; categoria: string; monto: number }[] = [];
-  for (let offset = 0; ; offset += PAGINA_LECTURA) {
+  // Se pide hasta una página vacía: si max_rows es menor que el límite, una
+  // página corta no significa que sea la última.
+  for (let offset = 0; ; offset = filas.length) {
     const pagina = await readRows<{ destino: GastoFijoDestino; categoria: string; monto: number }>('', new URLSearchParams({
       select: 'destino,categoria,monto', estado: 'eq.registrado',
       and: `(periodo.gte.${periodoFecha(desde)},periodo.lte.${periodoFecha(hasta)})`,
       order: 'id.asc', limit: String(PAGINA_LECTURA), offset: String(offset),
     }));
+    if (!pagina.length) return filas;
     filas.push(...pagina);
-    if (pagina.length < PAGINA_LECTURA) return filas;
   }
 }

@@ -63,19 +63,28 @@ test('los comodines de la categoría se buscan como texto, igual que en el total
   expect(await patron('PAN*QUESO')).toBe('ilike.PAN_QUESO');
 });
 
-test('la lectura de informes usa un select fijo y pagina hasta la última página', async () => {
+test('la lectura de informes usa un select fijo y pagina hasta una página vacía', async () => {
   const fila = { destino: 'pv', categoria: 'ENEL', monto: 1 };
   relay.readRows
     .mockResolvedValueOnce(Array(1000).fill(fila))
     .mockResolvedValueOnce(Array(1000).fill(fila))
-    .mockResolvedValueOnce([fila]);
+    .mockResolvedValueOnce([fila]);  // el beforeEach deja vacías las siguientes
   const filas = await readGastosFijosRegistrados({ anio: 2026, mes: 1 }, { anio: 2026, mes: 4 });
   expect(filas).toHaveLength(2001);
   expect(openRecordsRelay).toHaveBeenCalledWith(undefined, '/gastos-fijos', 'gasto-fijo-lectura');
-  expect(relay.readRows).toHaveBeenCalledTimes(3);
-  [0, 1, 2].forEach((n) => expect(consulta(n)).toEqual({ path: '', query: {
+  expect(relay.readRows).toHaveBeenCalledTimes(4);
+  [0, 1000, 2000, 2001].forEach((offset, n) => expect(consulta(n)).toEqual({ path: '', query: {
     select: 'destino,categoria,monto', estado: 'eq.registrado',
-    and: '(periodo.gte.2026-01-01,periodo.lte.2026-04-01)', order: 'id.asc', limit: '1000', offset: String(n * 1000),
+    and: '(periodo.gte.2026-01-01,periodo.lte.2026-04-01)', order: 'id.asc', limit: '1000', offset: String(offset),
   } }));
   expect(relay.call).not.toHaveBeenCalled();
+});
+
+test('con un max_rows menor que el límite no cuenta de menos', async () => {
+  const fila = { destino: 'pv', categoria: 'ENEL', monto: 1 };
+  relay.readRows
+    .mockResolvedValueOnce(Array(500).fill(fila))
+    .mockResolvedValueOnce(Array(200).fill(fila));
+  expect(await readGastosFijosRegistrados({ anio: 2026, mes: 1 }, { anio: 2026, mes: 4 })).toHaveLength(700);
+  expect([0, 1, 2].map((n) => consulta(n).query.offset)).toEqual(['0', '500', '700']);
 });
