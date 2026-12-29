@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth-api';
 import { getRecordsAreaActor } from '@/lib/gestion-locales/authorization';
 import { validarAsignacionTipo, validarCatalogoNombre, validarDisponibilidad, validarEliminacion, validarGuardadoCatalogo, validarResolucion, validarValorCatalogo } from '@/lib/gestion-locales/catalogo-input';
+import { catalogoSoloAdmin } from '@/lib/gestion-locales/catalogo-contract';
 import { buscarEquivalente } from '@/lib/gestion-locales/catalogo-equivalencia';
 import { productosDelTipo } from '@/lib/gestion-locales/catalogo-pertenencia';
 import { CatalogoStoreError, openCatalogoStore } from '@/lib/gestion-locales/catalogo-store';
@@ -64,6 +65,9 @@ export async function GET(req: NextRequest) {
 
   const catalogo = validarCatalogoNombre(req.nextUrl.searchParams.get('catalogo'));
   if (!catalogo) return invalid();
+  if (catalogoSoloAdmin(catalogo) && getRecordsAreaActor(auth.user)?.role !== 'admin') {
+    return reply({ message: 'No tienes acceso al catálogo.' }, 403);
+  }
   try {
     const abierto = await store(req);
     const entradas = await abierto.list(catalogo);
@@ -97,6 +101,11 @@ export async function POST(req: NextRequest) {
   if (!catalogo) return invalid();
   const valor = validarValorCatalogo(catalogo, body.valor);
   if (!valor) return invalid();
+  if (catalogoSoloAdmin(catalogo)) {
+    if (actor.role !== 'admin') return reply({ message: 'No tienes acceso al catálogo.' }, 403);
+    // El único que carga gastos fijos es el admin: lo que crea queda aprobado.
+    return guardar(req, { operacion: 'guardar', catalogo, valor, motivo: 'Creada desde Gastos fijos' }, false);
+  }
 
   try {
     const abierto = await store(req);

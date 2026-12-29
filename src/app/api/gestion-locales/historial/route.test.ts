@@ -72,3 +72,10 @@ test('valida filtros y conserva el orden y la paginación con todos los filtros 
     order: 'created_at.desc,modulo.asc,id.desc',
   });
 });
+
+
+test('el módulo gastos-fijos solo lo filtra un administrador', async () => {
+  expect((await list(local, '?modulo=gastos-fijos')).status).toBe(403);
+  expect(readRows).not.toHaveBeenCalled();
+  expect((await list(admin, '?modulo=gastos-fijos')).status).toBe(200);
+});

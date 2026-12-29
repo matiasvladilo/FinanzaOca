@@ -262,3 +262,20 @@ test('el store envía todas las claves de la operación y conserva el tipo por o
     p_catalogo: 'producto_merma', p_valor: 'Pan', p_motivo: 'Nuevo tipo', p_id: uuid, p_revision: 3, p_tipo: otherId, p_cambiar_tipo: true,
   });
 });
+
+test('las categorías de gasto fijo solo las lista y crea un administrador', async () => {
+  expect((await GET(await request(bilbao, '?catalogo=categoria_gasto_fijo'))).status).toBe(403);
+  expect((await POST(await request(bilbao, '', { catalogo: 'categoria_gasto_fijo', valor: 'Gas' }))).status).toBe(403);
+  expect(openCatalogoStore).not.toHaveBeenCalled();
+  expect((await GET(await request(admin, '?catalogo=categoria_gasto_fijo'))).status).toBe(200);
+});
+
+test('un administrador que crea una categoría de gasto fijo la deja aprobada', async () => {
+  const response = await POST(await request(admin, '', { catalogo: 'categoria_gasto_fijo', valor: ' Gas  licuado ' }));
+  expect(response.status).toBe(201);
+  expect(save).toHaveBeenCalledWith({
+    catalogo: 'categoria_gasto_fijo', valor: 'Gas licuado', motivo: 'Creada desde Gastos fijos',
+    id: null, revision: null, tipo: null, cambiarTipo: false,
+  });
+  expect(create).not.toHaveBeenCalled();
+});

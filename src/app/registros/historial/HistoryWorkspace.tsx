@@ -67,7 +67,7 @@ function EventDetails({ event }: { event: HistoryEvent }) {
 }
 
 function HistoryRow({ event }: { event: HistoryEvent }) {
-  const branch = event.sucursal && branchLabel(event.sucursal);
+  const branch = event.sucursal && (event.sucursal === 'indirecto' ? 'Gasto indirecto' : branchLabel(event.sucursal));
   const destination = event.destino && branchLabel(event.destino);
   return (
     <li className="px-4 py-3 sm:px-5">
@@ -146,7 +146,7 @@ export default function HistoryWorkspace({ scope, initialModule = '', initialRec
   }
 
   const selects = [
-    { name: 'modulo', label: 'Módulo', options: Object.entries(historyModules).filter(([id]) => scope.role === 'admin' || id !== 'periodos') },
+    { name: 'modulo', label: 'Módulo', options: Object.entries(historyModules).filter(([id]) => scope.role === 'admin' || (id !== 'periodos' && id !== 'gastos-fijos')) },
     ...(scope.role === 'admin' ? [{ name: 'sucursal', label: 'Sucursal', options: RECORDS_BRANCHES.map(({ id, label }) => [id, label]) }] : []),
     { name: 'estado', label: 'Estado', options: Object.entries(historyStates) },
     { name: 'accion', label: 'Acción', options: Object.entries(historyActions).filter(([id]) => scope.role === 'admin' || (id !== 'cerrar' && id !== 'reabrir')) },

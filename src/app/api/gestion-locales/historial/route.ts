@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   const hasta = params.get('hasta');
   const page = params.get('pagina') ?? '1';
 
-  if (modulo === 'periodos' && user.role !== 'admin') return forbidden();
+  if ((modulo === 'periodos' || modulo === 'gastos-fijos') && user.role !== 'admin') return forbidden();
   if ((modulo !== null && !Object.hasOwn(historyModules, modulo))
     || (registro !== null && !recordsUuid.test(registro))
     || (estado !== null && !Object.hasOwn(historyStates, estado))

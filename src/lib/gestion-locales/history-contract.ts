@@ -9,6 +9,7 @@ export const historyModules = {
   'cierre-caja': 'Cierre de caja',
   merma: 'Merma',
   periodos: 'Períodos',
+  'gastos-fijos': 'Gastos fijos',
 };
 
 export const historyActions = {
@@ -42,7 +43,7 @@ export type HistoryEvent = {
   id: string;
   modulo: keyof typeof historyModules;
   registroId: string;
-  sucursal: RecordsBranch | null;
+  sucursal: RecordsBranch | 'indirecto' | null;
   destino: RecordsBranch | null;
   accion: keyof typeof historyActions;
   actor: string;
