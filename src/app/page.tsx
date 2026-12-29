@@ -622,12 +622,14 @@ export default function DashboardPage() {
 
         {/* ── Filtros ─────────────────────────────────────────────────────── */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Selector de mes */}
+          {/* Selector de mes — del más reciente al más antiguo: con el más
+              viejo arriba se elegía Noviembre 2025 (primer mes, incompleto)
+              creyendo que era el actual. */}
           {modoFiltro === 'mes' && (
             <PeriodSelect
               label="Período"
               value={mesFiltro}
-              options={mesesDisponiblesCombinados.map(key => ({ label: mesLabel(key), value: key }))}
+              options={[...mesesDisponiblesCombinados].reverse().map(key => ({ label: mesLabel(key), value: key }))}
               onChange={v => { setMesFiltro(v); setModoFiltro('mes'); }}
               allLabel="Todos los meses"
               variant="soft"
@@ -737,7 +739,7 @@ export default function DashboardPage() {
                 <PeriodSelect
                   label="vs"
                   value={mesComp}
-                  options={mesesDisponiblesCombinados.map(key => ({ label: mesLabel(key), value: key }))}
+                  options={[...mesesDisponiblesCombinados].reverse().map(key => ({ label: mesLabel(key), value: key }))}
                   onChange={setMesComp}
                   allLabel="Seleccionar mes"
                   variant="soft"

@@ -530,7 +530,7 @@ export default function MermaPage() {
           <PeriodSelect
             label="Mes"
             value={mesFiltro}
-            options={mesesDisponibles.map(m => ({ label: mesLabel(m), value: m }))}
+            options={[...mesesDisponibles].reverse().map(m => ({ label: mesLabel(m), value: m }))}
             onChange={v => { setMesFiltro(v); setFechaDesde(''); setFechaHasta(''); setShowDatePicker(false); }}
             allLabel="Todos los meses"
             size="sm"

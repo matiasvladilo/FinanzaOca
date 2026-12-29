@@ -449,7 +449,7 @@ export default function FactorIndicePage() {
           <PeriodSelect
             label="Mes"
             value={mesSeleccionado}
-            options={[...mesesDisp].sort().map((m: string) => ({ label: mesLabel(m), value: m }))}
+            options={[...mesesDisp].sort().reverse().map((m: string) => ({ label: mesLabel(m), value: m }))}
             onChange={setMes}
             allLabel="Todos los meses"
           />
@@ -501,7 +501,7 @@ export default function FactorIndicePage() {
           <PeriodSelect
             label="vs"
             value={compMes2}
-            options={[...mesesDisp].sort().map((m: string) => ({ label: mesLabel(m), value: m }))}
+            options={[...mesesDisp].sort().reverse().map((m: string) => ({ label: mesLabel(m), value: m }))}
             onChange={setCompMes2}
             allLabel="Seleccionar mes"
           />
