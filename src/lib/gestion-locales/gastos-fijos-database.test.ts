@@ -79,6 +79,30 @@ test('un reintento idéntico no duplica; uno distinto con el mismo requestId fal
     .rejects.toMatchObject({ code: '23505' });
 });
 
+test('el mismo requestId con otro monto, categoría o nota falla en vez de darse por guardado', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'bilbao', 2026, 6, lineas]));
+  for (const cambio of [{ monto: 3282001 }, { categoria: 'AGUA' }, { nota: 'Mayo' }]) {
+    const otras = JSON.stringify([
+      { categoria: ' ARRIENDO ', monto: 1209000, nota: null },
+      { categoria: 'SUELDOS', monto: 3282000, nota: 'Abril', ...cambio },
+    ]);
+    await expect(as(admin, (tx) => tx.query(guardar, [id, 'bilbao', 2026, 6, otras])))
+      .rejects.toMatchObject({ code: '23505' });
+  }
+});
+
+test('un reintento idéntico después de corregir el mes devuelve la cantidad guardada', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'bilbao', 2026, 7, lineas]));
+  const { rows: [row] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    'SELECT id FROM public.gestion_locales_gastos_fijos WHERE request_id = $1 AND linea = 1', [id]));
+  await as(admin, (tx) => tx.query(accion, [row.id, 1, 'corregir', 'Era de agosto',
+    JSON.stringify({ categoria: 'ARRIENDO', monto: 1209000, anio: 2026, mes: 8, nota: null })]));
+  const again = await as(admin, (tx) => tx.query<{ n: number }>(guardar, [id, 'bilbao', 2026, 7, lineas]));
+  expect(again.rows[0].n).toBe(2);
+});
+
 test('guardar es todo o nada: una línea inválida no deja ninguna', async () => {
   const id = randomUUID();
   const malas = JSON.stringify([{ categoria: 'ENEL', monto: 10 }, { categoria: 'AGUA', monto: 0 }]);
@@ -94,6 +118,10 @@ test('un perfil local no lee, no guarda ni actúa, aunque el destino sea su sucu
   expect((await as(reina, (tx) => tx.query('SELECT id FROM public.gestion_locales_gasto_fijo_events'))).rows).toEqual([]);
   await expect(as(reina, (tx) => tx.query(guardar, [randomUUID(), 'la-reina', 2026, 3, lineas])))
     .rejects.toMatchObject({ code: '42501' });
+  const { rows: [row] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    "SELECT id FROM public.gestion_locales_gastos_fijos WHERE destino = 'la-reina' LIMIT 1"));
+  await expect(as(reina, (tx) => tx.query(accion, [row.id, 1, 'anular', 'No corresponde', null])))
+    .rejects.toMatchObject({ code: '42501' });
   expect((await as(null, (tx) => tx.query('SELECT id FROM public.gestion_locales_gastos_fijos'))).rows).toEqual([]);
 });
 
@@ -106,6 +134,14 @@ test('el lector de servicio solo lee gastos registrados y no ve eventos ni puede
   expect((await as(lector, (tx) => tx.query('SELECT id FROM public.gestion_locales_gasto_fijo_events'))).rows).toEqual([]);
   await expect(as(lector, (tx) => tx.query(guardar, [randomUUID(), 'pv', 2026, 2, lineas])))
     .rejects.toMatchObject({ code: '42501' });
+  const { rows: [row] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    'SELECT id FROM public.gestion_locales_gastos_fijos WHERE request_id = $1 AND linea = 1', [id]));
+  await as(admin, (tx) => tx.query(accion, [row.id, 1, 'anular', 'Repetido', null]));
+  const visibles = 'SELECT linea, estado FROM public.gestion_locales_gastos_fijos WHERE request_id = $1 ORDER BY linea';
+  expect((await as(lector, (tx) => tx.query(visibles, [id]))).rows).toEqual([{ linea: 2, estado: 'registrado' }]);
+  expect((await as(admin, (tx) => tx.query(visibles, [id]))).rows).toEqual([
+    { linea: 1, estado: 'anulado' }, { linea: 2, estado: 'registrado' },
+  ]);
   // El propósito de lectura no abre otras tablas del módulo.
   expect((await as(lector, (tx) => tx.query('SELECT id FROM public.gestion_locales_facturas'))).rows).toEqual([]);
 });
@@ -135,8 +171,11 @@ test('corregir, anular y restaurar suben la revisión y auditan con motivo', asy
 test('el resumen suma solo lo registrado dentro del filtro', async () => {
   const id = randomUUID();
   await as(admin, (tx) => tx.query(guardar, [id, 'produccion', 2025, 12, JSON.stringify([
-    { categoria: 'HORNO', monto: 1000 }, { categoria: 'ENEL', monto: 500 },
+    { categoria: 'HORNO', monto: 1000 }, { categoria: 'ENEL', monto: 500 }, { categoria: 'GAS', monto: 300 },
   ])]));
+  const { rows: [anulada] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    'SELECT id FROM public.gestion_locales_gastos_fijos WHERE request_id = $1 AND linea = 3', [id]));
+  await as(admin, (tx) => tx.query(accion, [anulada.id, 1, 'anular', 'No corresponde', null]));
   const { rows } = await as(admin, (tx) => tx.query<{ cantidad: number; total: string }>(
     "SELECT cantidad::int, total::text FROM public.gestion_locales_gastos_fijos_resumen('produccion', '2025-12-01', '2025-12-01', NULL)"));
   expect(rows).toEqual([{ cantidad: 2, total: '1500' }]);

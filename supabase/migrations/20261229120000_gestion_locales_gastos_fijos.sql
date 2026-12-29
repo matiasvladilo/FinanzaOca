@@ -59,8 +59,9 @@ AS $$
   WHERE claims ->> 'scope' = 'admin'
 $$;
 
--- Lectura: admin, o el token de servicio de informes. Ese propósito no pasa
--- factura_claims(), así que no abre ninguna otra tabla del módulo.
+-- Lectura: admin, o el token de servicio de informes (solo gastos registrados,
+-- ver la política). Ese propósito no pasa factura_claims(), así que no abre
+-- ninguna otra tabla del módulo.
 CREATE FUNCTION gestion_locales_private.gasto_fijo_lector()
 RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog
@@ -79,7 +80,10 @@ ALTER TABLE public.gestion_locales_gastos_fijos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gestion_locales_gasto_fijo_events ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY gestion_locales_gastos_fijos_read ON public.gestion_locales_gastos_fijos
-  FOR SELECT TO authenticated USING (gestion_locales_private.gasto_fijo_lector());
+  FOR SELECT TO authenticated USING (
+    gestion_locales_private.gasto_fijo_admin() IS NOT NULL
+    OR (estado = 'registrado' AND gestion_locales_private.gasto_fijo_lector())
+  );
 CREATE POLICY gestion_locales_gasto_fijo_events_read ON public.gestion_locales_gasto_fijo_events
   FOR SELECT TO authenticated USING (gestion_locales_private.gasto_fijo_admin() IS NOT NULL);
 
@@ -144,9 +148,23 @@ BEGIN
   IF existentes > 0 THEN
     -- Un reintento del mismo envío devuelve lo ya guardado; otro contenido con
     -- el mismo identificador es un error del cliente.
+    -- Se compara con lo enviado originalmente (evento 'created'), no con la fila
+    -- actual: una corrección posterior no convierte el reintento en otro envío.
     IF existentes <> total OR EXISTS (
       SELECT 1 FROM public.gestion_locales_gastos_fijos
-      WHERE destino = p_destino AND request_id = p_request_id AND (anio <> p_anio OR mes <> p_mes OR created_by <> actor)
+      WHERE destino = p_destino AND request_id = p_request_id AND created_by <> actor
+    ) OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(p_lineas) WITH ORDINALITY AS enviada(valor, posicion_enviada)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.gestion_locales_gastos_fijos AS g
+        JOIN public.gestion_locales_gasto_fijo_events AS e ON e.gasto_fijo_id = g.id AND e.event_type = 'created'
+        WHERE g.destino = p_destino AND g.request_id = p_request_id AND g.linea = enviada.posicion_enviada
+          AND e.snapshot ->> 'categoria' = btrim(regexp_replace(enviada.valor ->> 'categoria', '[[:space:]]+', ' ', 'g'))
+          AND e.snapshot -> 'monto' = enviada.valor -> 'monto'
+          AND e.snapshot ->> 'nota' IS NOT DISTINCT FROM NULLIF(btrim(COALESCE(enviada.valor ->> 'nota', '')), '')
+          AND e.snapshot -> 'anio' = to_jsonb(p_anio)
+          AND e.snapshot -> 'mes' = to_jsonb(p_mes)
+      )
     ) THEN
       RAISE EXCEPTION 'duplicate_request' USING ERRCODE = '23505';
     END IF;
