@@ -8,6 +8,7 @@ import { HISTORY_API_PATH } from '@/lib/gestion-locales/history-contract';
 import { CATALOGO_API_PATH } from '@/lib/gestion-locales/catalogo-contract';
 import { MERMA_API_PATH } from '@/lib/gestion-locales/merma-contract';
 import { ADMIN_API_PATH, ADMIN_CONSOLIDATE_PATH } from '@/lib/gestion-locales/admin-contract';
+import { GASTO_FIJO_API_PATH } from '@/lib/gestion-locales/gasto-fijo-contract';
 import { AREAS_PATH, canChooseArea, financePath, isRecordsPath } from '@/lib/area-navigation';
 
 const PUBLIC_PATHS = [
@@ -25,7 +26,7 @@ const PUBLIC_PATHS = [
 ];
 const RECORD_APIS = new Set([
   INVOICE_API_PATH, TRANSFER_API_PATH, CASH_API_PATH, HISTORY_API_PATH, MERMA_API_PATH, CATALOGO_API_PATH, ADMIN_API_PATH,
-  ADMIN_CONSOLIDATE_PATH,
+  ADMIN_CONSOLIDATE_PATH, GASTO_FIJO_API_PATH,
 ]);
 
 /** Redirige a /login limpiando las dos cookies de sesión. */
