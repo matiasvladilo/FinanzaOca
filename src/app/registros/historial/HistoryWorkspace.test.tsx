@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -68,4 +68,44 @@ test('el enlace de auditoría filtra por módulo y registro hasta limpiar los fi
   expect(window.location.search).toBe('');
   expect(fetchImpl.mock.lastCall?.[0]).toBe('/api/gestion-locales/historial');
   await screen.findByText('No hay cambios para esta consulta.');
+});
+
+test('muestra el antes y después de las correcciones y anulaciones de un gasto fijo', async () => {
+  const anterior = { categoria: 'ENEL', monto: 100, anio: 2026, mes: 4, nota: null, estado: 'registrado' };
+  const comun = {
+    registroId: '456', modulo: 'gastos-fijos', sucursal: 'indirecto', destino: null,
+    actor: 'admin-prueba', referencia: 'ENEL', fechaHora: '2026-11-27T14:10:00Z',
+  };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      eventos: [
+        {
+          ...comun, id: '1', accion: 'corregir', estado: 'registrada', motivo: 'Monto mal digitado', anterior,
+          actual: { ...anterior, monto: 150, anio: 2025, mes: 3, nota: 'Ajuste' },
+        },
+        {
+          ...comun, id: '2', accion: 'anular', estado: 'anulada', motivo: 'Duplicado', anterior,
+          actual: { ...anterior, categoria: 'AGUAS', estado: 'anulado' },
+        },
+      ],
+    }),
+  }));
+  const { default: HistoryWorkspace } = await import('./HistoryWorkspace');
+  render(<HistoryWorkspace scope={{ role: 'admin' }} />);
+
+  const user = userEvent.setup();
+  const [correccion, anulacion] = await screen.findAllByRole('listitem');
+  expect(within(correccion).getByText('Gasto indirecto')).toBeInTheDocument();
+  await user.click(within(correccion).getByText('Ver detalle'));
+  const cambio = (fila: HTMLElement, campo: string) => within(fila).getByText(campo, { selector: 'dt' }).parentElement;
+  expect(cambio(correccion, 'Monto')).toHaveTextContent('Antes · $100Después · $150');
+  expect(cambio(correccion, 'Año')).toHaveTextContent('Antes · 2026Después · 2025');
+  expect(cambio(correccion, 'Mes')).toHaveTextContent('Antes · 4Después · 3');
+  expect(cambio(correccion, 'Nota')).toHaveTextContent('Antes · —Después · Ajuste');
+  expect(within(correccion).queryByText('Categoría', { selector: 'dt' })).toBeNull();
+
+  await user.click(within(anulacion).getByText('Ver detalle'));
+  expect(cambio(anulacion, 'Categoría')).toHaveTextContent('Antes · ENELDespués · AGUAS');
+  expect(cambio(anulacion, 'Estado')).toHaveTextContent('Antes · RegistradoDespués · Anulado');
 });

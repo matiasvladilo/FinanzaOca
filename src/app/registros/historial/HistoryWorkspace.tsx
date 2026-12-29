@@ -25,11 +25,18 @@ const snapshotLabels: Record<string, string> = {
   fecha: 'Fecha de ingreso', fecha_emision: 'Fecha de vencimiento', fecha_imputacion: 'Fecha de imputación',
   responsable: 'Responsable', total_ventas: 'Total ventas', efectivo: 'Efectivo final', tarjetas: 'Tarjetas',
   transferencias: 'Transferencias', observacion: 'Observación', confirmed_by: 'Confirmado por', cerrado: 'Período cerrado',
+  categoria: 'Categoría', anio: 'Año', mes: 'Mes', nota: 'Nota',
 };
-function snapshotValue(field: string, value: unknown) {
+// Gastos fijos guarda el estado en masculino en el snapshot; el resto usa `historyStates`.
+const gastoFijoStates: Record<string, string> = { registrado: 'Registrado', anulado: 'Anulado' };
+
+function snapshotValue(modulo: HistoryEvent['modulo'], field: string, value: unknown) {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (typeof value === 'number' && monetaryFields.has(field)) return pesos.format(value);
+  if (modulo === 'gastos-fijos' && field === 'estado' && typeof value === 'string' && Object.hasOwn(gastoFijoStates, value)) {
+    return gastoFijoStates[value];
+  }
   if (field === 'estado' && typeof value === 'string' && Object.hasOwn(historyStates, value)) {
     return historyStates[value as keyof typeof historyStates];
   }
@@ -54,8 +61,8 @@ function EventDetails({ event }: { event: HistoryEvent }) {
             <div key={field} className="min-w-0 rounded-lg bg-[var(--bg)] px-3 py-2 [overflow-wrap:anywhere]">
               <dt className="mb-1 text-[13px] font-semibold">{snapshotLabels[field]}</dt>
               <dd className="text-[13px]">
-                {event.anterior && <span className="block text-[var(--text-2)]">Antes · {snapshotValue(field, event.anterior[field])}</span>}
-                <span>{event.anterior && 'Después · '}<span className="font-medium">{snapshotValue(field, event.actual[field])}</span></span>
+                {event.anterior && <span className="block text-[var(--text-2)]">Antes · {snapshotValue(event.modulo, field, event.anterior[field])}</span>}
+                <span>{event.anterior && 'Después · '}<span className="font-medium">{snapshotValue(event.modulo, field, event.actual[field])}</span></span>
               </dd>
             </div>
           ))}
