@@ -183,3 +183,58 @@ test('el resumen suma solo lo registrado dentro del filtro', async () => {
     "SELECT total::text FROM public.gestion_locales_gastos_fijos_resumen('produccion', NULL, NULL, 'enel')"));
   expect(soloEnel.rows[0].total).toBe('500');
 });
+
+const catalogo = `SELECT valor, estado FROM public.gestion_locales_catalogos
+  WHERE catalogo = 'categoria_gasto_fijo' AND lower(valor) = lower($1)`;
+
+test('la semilla de CONFG deja las categorías aprobadas', async () => {
+  const { rows } = await as(admin, (tx) => tx.query(catalogo, ['LEYES SOCIALES']));
+  expect(rows).toEqual([{ valor: 'LEYES SOCIALES', estado: 'aprobado' }]);
+});
+
+test('guardar un gasto con una categoría nueva la crea aprobada, y aprueba una pendiente', async () => {
+  await as(admin, (tx) => tx.query(guardar, [randomUUID(), 'pv', 2026, 6, JSON.stringify([{ categoria: 'Mantención vitrina', monto: 9 }])]));
+  expect((await as(admin, (tx) => tx.query(catalogo, ['mantención vitrina']))).rows)
+    .toEqual([{ valor: 'Mantención vitrina', estado: 'aprobado' }]);
+  await as(admin, (tx) => tx.query("SELECT public.gestion_locales_catalogo_crear('categoria_gasto_fijo', 'Gas licuado')"));
+  expect((await as(admin, (tx) => tx.query(catalogo, ['Gas licuado']))).rows[0]).toMatchObject({ estado: 'pendiente' });
+  await as(admin, (tx) => tx.query(guardar, [randomUUID(), 'pv', 2026, 6, JSON.stringify([{ categoria: 'gas  licuado', monto: 9 }])]));
+  expect((await as(admin, (tx) => tx.query(catalogo, ['Gas licuado']))).rows[0]).toMatchObject({ estado: 'aprobado' });
+});
+
+test('el catálogo nuevo admite edición y desactivación desde Catálogos', async () => {
+  const { rows: [nuevo] } = await as(admin, (tx) => tx.query<{ id: string }>(
+    "SELECT public.gestion_locales_catalogo_guardar('categoria_gasto_fijo', 'Seguro incendio', 'Alta', NULL, NULL, NULL, false) AS id"));
+  await as(admin, (tx) => tx.query('SELECT public.gestion_locales_catalogo_disponibilidad($1, 1, false)', [nuevo.id]));
+  expect((await as(admin, (tx) => tx.query(catalogo, ['Seguro incendio']))).rows[0]).toMatchObject({ estado: 'inactivo' });
+  await expect(as(admin, (tx) => tx.query(
+    "SELECT public.gestion_locales_catalogo_guardar('categoria_gasto_fijo', $1, 'Alta', NULL, NULL, NULL, false)", ['x'.repeat(121)])))
+    .rejects.toMatchObject({ code: '22023' });
+});
+
+test('los eventos aparecen en el historial solo para admin', async () => {
+  const id = randomUUID();
+  await as(admin, (tx) => tx.query(guardar, [id, 'bilbao', 2026, 7, JSON.stringify([{ categoria: 'ENEL', monto: 77 }])]));
+  const sql = "SELECT modulo, branch, referencia FROM public.gestion_locales_historial WHERE modulo = 'gastos-fijos' AND referencia = 'ENEL · 2026-07'";
+  expect((await as(admin, (tx) => tx.query(sql))).rows).toEqual([{ modulo: 'gastos-fijos', branch: 'bilbao', referencia: 'ENEL · 2026-07' }]);
+  expect((await as(recordsClaims({ username: 'b', role: 'local', branch: 'bilbao' }), (tx) => tx.query(sql))).rows).toEqual([]);
+});
+
+test('la importación inserta con origen importacion, es idempotente y no la puede llamar authenticated', async () => {
+  const filas = JSON.stringify([
+    { destino: 'la-reina', categoria: 'ARRIENDO', monto: 1208100, anio: 2026, mes: 3, clave: 'LAREINA:2' },
+    { destino: 'indirecto', categoria: 'PARCELA', monto: 1137460, anio: 2026, mes: 4, clave: 'GASTOINDIRECTO:2' },
+  ]);
+  await db.exec('SET ROLE migration_owner');
+  try {
+    expect((await db.query<{ n: number }>("SELECT gestion_locales_private.gastos_fijos_importar($1::jsonb, 'importacion-planilla') AS n", [filas])).rows[0].n).toBe(2);
+    expect((await db.query<{ n: number }>("SELECT gestion_locales_private.gastos_fijos_importar($1::jsonb, 'importacion-planilla') AS n", [filas])).rows[0].n).toBe(0);
+  } finally {
+    await db.exec('RESET ROLE');
+  }
+  const { rows } = await as(admin, (tx) => tx.query(
+    "SELECT destino, origen FROM public.gestion_locales_gastos_fijos WHERE origen = 'importacion' ORDER BY destino"));
+  expect(rows).toEqual([{ destino: 'indirecto', origen: 'importacion' }, { destino: 'la-reina', origen: 'importacion' }]);
+  await expect(as(admin, (tx) => tx.query("SELECT gestion_locales_private.gastos_fijos_importar('[]'::jsonb, 'x')")))
+    .rejects.toThrow(/permission denied/);
+});
