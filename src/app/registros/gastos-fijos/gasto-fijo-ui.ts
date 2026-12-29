@@ -14,9 +14,10 @@ export function borradorDesdeMes(gastos: readonly { categoria: string; monto: nu
 
 /** "1.209.000" → 1209000. Vacío o inválido → null. */
 export function montoDesdeTexto(texto: string): number | null {
-  const limpio = texto.replace(/[.\s$]/g, '');
-  if (!/^\d{1,16}$/.test(limpio)) return null;
-  const n = Number(limpio);
+  // Solo dígitos o miles bien agrupados: "1209000.00" no puede volverse 120900000.
+  const grupo = /^(?:\$\s*)?(\d+|\d{1,3}(?:\.\d{3})+)$/.exec(texto.trim());
+  if (!grupo) return null;
+  const n = Number(grupo[1].replace(/\./g, ''));
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 

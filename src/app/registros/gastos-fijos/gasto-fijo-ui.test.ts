@@ -1,6 +1,6 @@
 // src/app/registros/gastos-fijos/gasto-fijo-ui.test.ts
 import { expect, test } from 'vitest';
-import { borradorDesdeMes, categoriasRepetidas, lineaVacia, totalBorrador } from './gasto-fijo-ui';
+import { borradorDesdeMes, categoriasRepetidas, lineaVacia, montoDesdeTexto, totalBorrador } from './gasto-fijo-ui';
 
 test('trae el mes anterior como borrador, sin notas', () => {
   const borrador = borradorDesdeMes([
@@ -21,4 +21,11 @@ test('suma el borrador ignorando montos vacíos o inválidos', () => {
 test('marca las categorías que ya existen en el mes, sin importar mayúsculas ni espacios', () => {
   expect(categoriasRepetidas([{ ...lineaVacia(), categoria: ' enel ' }, { ...lineaVacia(), categoria: 'AGUA' }], [{ categoria: 'ENEL' }]))
     .toEqual(new Set(['enel']));
+});
+
+test.each([
+  ['1209000', 1209000], ['1.209.000', 1209000], ['$ 1.209.000', 1209000], [' $1209000 ', 1209000],
+  ['1209000.00', null], ['12.5', null], ['1.2090.00', null], ['1 209 000', null], ['1209,5', null], ['0', null], ['', null],
+])('monto escrito %j → %s', (texto, esperado) => {
+  expect(montoDesdeTexto(texto)).toBe(esperado);
 });

@@ -42,6 +42,7 @@ export default function CargaMes({ mesActual, onGuardado }: { mesActual: string;
   useEffect(() => {
     claveActual.current = clave;
     setClaveConfirmada(null);
+    setRequestId(crypto.randomUUID()); // otro destino o mes, otro envío
     if (!destino || !mes) return;
     let vigente = true;
     // Si falla no se muestra aviso: guardar() vuelve a leer y ahí sí bloquea.
@@ -67,7 +68,10 @@ export default function CargaMes({ mesActual, onGuardado }: { mesActual: string;
       const previos = await leerMes(destino, mesAnteriorKey(mes));
       if (claveActual.current !== clave) return;
       if (!previos.length) setAviso('El mes anterior no tiene gastos registrados para este destino.');
-      else { setLineas(borradorDesdeMes(previos)); setRequestId(crypto.randomUUID()); }
+      else {
+        setLineas(borradorDesdeMes(previos)); setRequestId(crypto.randomUUID());
+        setClaveConfirmada(null); // lo confirmado era otro borrador
+      }
     } catch (error) {
       setErrores({ formulario: error instanceof Error ? error.message : 'No se pudo leer el mes anterior.' });
     } finally {

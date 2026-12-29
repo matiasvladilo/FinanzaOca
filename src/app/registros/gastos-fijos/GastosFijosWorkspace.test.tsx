@@ -1,5 +1,5 @@
 // src/app/registros/gastos-fijos/GastosFijosWorkspace.test.tsx
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -168,4 +168,52 @@ test('si el guardado falla vuelve a leer el mes y avisa antes de reintentar', as
   await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
   expect(await screen.findByText('Este mes ya tiene gastos. Confirma que no es una carga repetida.')).toBeInTheDocument();
   expect(postsDe(fetchMock)).toHaveLength(1);
+});
+
+test('traer el mes anterior borra la confirmación de carga repetida', async () => {
+  const user = userEvent.setup();
+  const fetchMock = mockApi({
+    'pv:2026-04': [{ categoria: 'ENEL', monto: 100, nota: null }],
+    'pv:2026-03': [{ categoria: 'AGUA', monto: 5, nota: null }],
+  });
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await user.click(await screen.findByLabelText(/Confirmo que no es una carga repetida/));
+  await user.click(screen.getByRole('button', { name: 'Traer mes anterior' }));
+  await waitFor(() => expect(screen.getByLabelText('Monto 1')).toHaveValue('5'));
+  expect(screen.getByLabelText(/Confirmo que no es una carga repetida/)).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  expect(await screen.findByText('Este mes ya tiene gastos. Confirma que no es una carga repetida.')).toBeInTheDocument();
+  expect(postsDe(fetchMock)).toHaveLength(0);
+});
+
+test('cambiar destino o mes renueva el requestId; reintentar o quitar una línea no', async () => {
+  const user = userEvent.setup();
+  const fetchMock = mockApi();
+  const normal = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, options) => (options?.method === 'POST'
+    ? Response.json({ message: 'Revisa los datos.' }, { status: 400 })
+    : normal(url, options)));
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await llenarLinea(user);
+  const enviar = async () => {
+    const antes = postsDe(fetchMock).length;
+    await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+    await waitFor(() => expect(postsDe(fetchMock)).toHaveLength(antes + 1));
+    await waitFor(() => expect(screen.getByLabelText('Destino')).toBeEnabled());
+    return JSON.parse(String(postsDe(fetchMock)[antes][1]!.body)).requestId as string;
+  };
+
+  const primero = await enviar();
+  await user.click(screen.getByRole('button', { name: 'Agregar línea' }));
+  await user.click(screen.getByRole('button', { name: 'Quitar gasto 2' }));
+  expect(await enviar()).toBe(primero);
+
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pt');
+  const otroDestino = await enviar();
+  expect(otroDestino).not.toBe(primero);
+
+  fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '2026-05' } });
+  expect(await enviar()).not.toBe(otroDestino);
 });
