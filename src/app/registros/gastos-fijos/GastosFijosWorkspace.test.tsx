@@ -72,3 +72,100 @@ test('si el mes anterior está vacío lo dice y no cambia el borrador', async ()
   expect(await screen.findByText('El mes anterior no tiene gastos registrados para este destino.')).toBeInTheDocument();
   expect(screen.getAllByRole('group', { name: /Gasto \d/ })).toHaveLength(1);
 });
+
+const postsDe = (fetchMock: ReturnType<typeof mockApi>) => fetchMock.mock.calls.filter(([, o]) => o?.method === 'POST');
+
+async function llenarLinea(user: ReturnType<typeof userEvent.setup>) {
+  const fila = screen.getAllByRole('group', { name: /Gasto \d/ })[0];
+  await user.type(within(fila).getByLabelText(/^Categoría/), 'ENEL');
+  await user.type(within(fila).getByLabelText(/^Monto/), '100');
+}
+
+test('si no puede leer el mes no guarda y lo dice', async () => {
+  const user = userEvent.setup();
+  const fetchMock = mockApi();
+  const normal = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, options) => (String(url).includes('mes=')
+    ? Response.json({ message: 'x' }, { status: 502 })
+    : normal(url, options)));
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await llenarLinea(user);
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  expect(await screen.findByText('No se pudo verificar si el mes ya tiene gastos. Intenta de nuevo.')).toBeInTheDocument();
+  expect(postsDe(fetchMock)).toHaveLength(0);
+});
+
+test('vuelve a leer el mes al guardar y pide confirmar lo que apareció, solo para ese destino y mes', async () => {
+  const user = userEvent.setup();
+  const porMes: Parameters<typeof mockApi>[0] = {};
+  const fetchMock = mockApi(porMes);
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await llenarLinea(user);
+  porMes['pv:2026-04'] = [{ categoria: 'ENEL', monto: 100, nota: null }];
+  porMes['pt:2026-04'] = [{ categoria: 'AGUA', monto: 5, nota: null }];
+
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  expect(await screen.findByText(/Este mes ya tiene 1 gasto/)).toBeInTheDocument();
+  expect(postsDe(fetchMock)).toHaveLength(0);
+
+  await user.click(screen.getByLabelText(/Confirmo que no es una carga repetida/));
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pt');
+  expect(await screen.findByLabelText(/Confirmo que no es una carga repetida/)).not.toBeChecked();
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  expect(await screen.findByLabelText(/Confirmo que no es una carga repetida/)).not.toBeChecked();
+
+  await user.click(screen.getByLabelText(/Confirmo que no es una carga repetida/));
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  await waitFor(() => expect(postsDe(fetchMock)).toHaveLength(1));
+});
+
+test('bloquea el formulario mientras trae el mes anterior', async () => {
+  const user = userEvent.setup();
+  const fetchMock = mockApi();
+  const normal = fetchMock.getMockImplementation()!;
+  let responder!: (r: Response) => void;
+  fetchMock.mockImplementation((url, options) => (String(url).includes('mes=2026-03')
+    ? new Promise<Response>((resolve) => { responder = resolve; })
+    : normal(url, options)));
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await user.click(screen.getByRole('button', { name: 'Traer mes anterior' }));
+
+  const fila = screen.getAllByRole('group', { name: /Gasto \d/ })[0];
+  for (const control of [
+    screen.getByLabelText('Destino'), screen.getByLabelText('Mes'),
+    within(fila).getByLabelText(/^Categoría/), within(fila).getByLabelText(/^Monto/), within(fila).getByLabelText(/^Nota/),
+    screen.getByRole('button', { name: 'Agregar línea' }), screen.getByRole('button', { name: 'Guardar mes' }),
+  ]) expect(control).toBeDisabled();
+
+  responder(Response.json({ gastos: [{ categoria: 'ARRIENDO', monto: 10, nota: null }] }));
+  await waitFor(() => expect(screen.getByLabelText('Destino')).toBeEnabled());
+  expect(screen.getByLabelText('Monto 1')).toHaveValue('10');
+});
+
+test('si el guardado falla vuelve a leer el mes y avisa antes de reintentar', async () => {
+  const user = userEvent.setup();
+  const porMes: Parameters<typeof mockApi>[0] = {};
+  const fetchMock = mockApi(porMes);
+  const normal = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, options) => {
+    if (options?.method !== 'POST') return normal(url, options);
+    porMes['pv:2026-04'] = [{ categoria: 'ENEL', monto: 100, nota: null }]; // el servidor alcanzó a guardar
+    return Response.json({ message: 'Se cayó la conexión.' }, { status: 500 });
+  });
+  render(<GastosFijosWorkspace mesActual="2026-04" />);
+  await user.selectOptions(screen.getByLabelText('Destino'), 'pv');
+  await llenarLinea(user);
+  const historiales = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('pagina=')).length;
+  const antes = historiales();
+
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  expect(await screen.findByText(/Este mes ya tiene 1 gasto/)).toBeInTheDocument();
+  await waitFor(() => expect(historiales()).toBeGreaterThan(antes));
+
+  await user.click(screen.getByRole('button', { name: 'Guardar mes' }));
+  expect(await screen.findByText('Este mes ya tiene gastos. Confirma que no es una carga repetida.')).toBeInTheDocument();
+  expect(postsDe(fetchMock)).toHaveLength(1);
+});
