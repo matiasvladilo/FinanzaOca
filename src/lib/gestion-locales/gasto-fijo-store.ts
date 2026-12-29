@@ -16,7 +16,11 @@ function filtrar(query: URLSearchParams, f: Omit<GastoFijoFiltros, 'pagina'>) {
   if (f.desde && f.hasta) query.set('and', `(periodo.gte.${periodoFecha(f.desde)},periodo.lte.${periodoFecha(f.hasta)})`);
   else if (f.desde) query.set('periodo', 'gte.' + periodoFecha(f.desde));
   else if (f.hasta) query.set('periodo', 'lte.' + periodoFecha(f.hasta));
-  if (f.categoria) query.set('categoria', 'ilike.' + f.categoria.replace(/[%_*]/g, ''));
+  if (f.categoria) {
+    // Igualdad sin distinguir mayúsculas, como el total: se escapan \, % y _ (la barra primero).
+    // PostgREST convierte * en % y no se puede escapar; queda como _ (un carácter cualquiera).
+    query.set('categoria', 'ilike.' + f.categoria.replace(/[\\%_]/g, '\\$&').replace(/\*/g, '_'));
+  }
   return query;
 }
 

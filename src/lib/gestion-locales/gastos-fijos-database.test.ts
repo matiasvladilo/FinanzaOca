@@ -184,6 +184,17 @@ test('el resumen suma solo lo registrado dentro del filtro', async () => {
   expect(soloEnel.rows[0].total).toBe('500');
 });
 
+test('el resumen se puede llamar sin parámetros o con solo algunos, como lo hace PostgREST', async () => {
+  await as(admin, (tx) => tx.query(guardar, [randomUUID(), 'pv', 2024, 1, JSON.stringify([{ categoria: 'ENEL', monto: 40 }])]));
+  const resumen = (args: string) => as(admin, (tx) => tx.query<{ cantidad: number; total: string }>(
+    `SELECT cantidad::int, total::text FROM public.gestion_locales_gastos_fijos_resumen(${args})`));
+  const esperado = async (where: string) => (await as(admin, (tx) => tx.query(
+    `SELECT count(*)::int AS cantidad, COALESCE(sum(monto), 0)::text AS total
+     FROM public.gestion_locales_gastos_fijos WHERE estado = 'registrado' AND ${where}`))).rows;
+  expect((await resumen('')).rows).toEqual(await esperado('true'));
+  expect((await resumen("p_destino => 'pv'")).rows).toEqual(await esperado("destino = 'pv'"));
+});
+
 const catalogo = `SELECT valor, estado FROM public.gestion_locales_catalogos
   WHERE catalogo = 'categoria_gasto_fijo' AND lower(valor) = lower($1)`;
 

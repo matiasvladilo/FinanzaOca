@@ -280,7 +280,7 @@ $$;
 
 -- Corre con los permisos del que consulta: la RLS de la tabla aplica igual.
 CREATE FUNCTION public.gestion_locales_gastos_fijos_resumen(
-  p_destino text, p_desde date, p_hasta date, p_categoria text
+  p_destino text DEFAULT NULL, p_desde date DEFAULT NULL, p_hasta date DEFAULT NULL, p_categoria text DEFAULT NULL
 )
 RETURNS TABLE (cantidad bigint, total numeric)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog
